@@ -149,6 +149,12 @@ body[data-view="prompter"] #view-prompter { display: flex; flex-direction: colum
 .pill.free { color: var(--mark); border-color: var(--mark); }
 .pill.error { color: var(--miss); border-color: var(--miss); }
 .timer { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text-dim); }
+.heard {
+  font-size: 12px; color: var(--text-faint); font-style: italic;
+  max-width: 26vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  direction: rtl; text-align: left;
+}
+.pill.silent { color: var(--miss); border-color: var(--miss); }
 
 .progress { height: 3px; background: var(--line); }
 .progress-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.25s ease-out; }

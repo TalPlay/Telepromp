@@ -194,6 +194,8 @@ async function toggleListening() {
       setOverlayText('Modell wird entpackt …');
     }
     await app.engine.start(app.settings.micDeviceId || null);
+    app.aligner.begin();
+    app.silentWarned = false;
     hideOverlay();
     $('btn-listen').textContent = 'Zuhören stoppen';
     if (!app.timer.running) startTimer();
@@ -217,6 +219,7 @@ function stopListening() {
   if (app.engine && app.engine.running) app.engine.stop();
   $('btn-listen').textContent = 'Zuhören starten';
   $('level-fill').style.height = '0%';
+  $('heard').textContent = '';
   setPill('pausiert');
 }
 
@@ -227,12 +230,21 @@ function handleEngineStatus(status) {
 }
 
 function handleWords(words, replaceTail) {
-  if (!app.aligner || !words.length) return;
+  if (!app.aligner) return;
   app.aligner.pushHeard(words, replaceTail);
+  showHeard();
+  if (!words.length) return;
   applyAlignment(app.aligner.update());
 }
 
-// Laeuft auch ohne neue Woerter, damit "freies Sprechen" erkannt wird.
+// Die zuletzt erkannten Wörter sichtbar machen: daran erkennt man sofort, ob
+// das Mikrofon überhaupt etwas liefert.
+function showHeard() {
+  const heard = app.aligner.heard;
+  $('heard').textContent = heard.length ? heard.slice(-7).join(' ') : '';
+}
+
+// Laeuft auch ohne neue Woerter, damit Stille und freies Sprechen auffallen.
 function tick() {
   if (!app.aligner) return;
   if (app.engine && app.engine.running) {
@@ -241,15 +253,30 @@ function tick() {
   updateTimerLabel();
 }
 
+function updatePill(state) {
+  if (!app.engine || !app.engine.running) return;
+  if (state === 'silent') {
+    setPill('kein Ton', 'silent');
+    if (!app.silentWarned) {
+      app.silentWarned = true;
+      toast('Es kommt kein Ton an – Mikrofon unter ☰ prüfen');
+    }
+    return;
+  }
+  app.silentWarned = false;
+  if (state === 'freewheel') {
+    setPill('freies Sprechen', 'free');
+    return;
+  }
+  setPill('hört zu', 'listening');
+}
+
 function applyAlignment(state) {
   app.prompter.updatePosition(state.position);
   setProgress(state.progress);
   highlightChapter();
 
-  if (app.engine && app.engine.running) {
-    setPill(state.state === 'freewheel' ? 'freies Sprechen' : 'hört zu',
-      state.state === 'freewheel' ? 'free' : 'listening');
-  }
+  updatePill(state.state);
 
   const result = app.marks.update(state.position, app.aligner.heard);
   app.prompter.setMarkStatuses(result.statuses);
@@ -647,7 +674,22 @@ async function init() {
   updateEditorStats();
 
   if ('serviceWorker' in navigator) {
-    try { await navigator.serviceWorker.register('sw.js'); } catch (err) { console.warn('SW', err); }
+    try {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      await navigator.serviceWorker.register('sw.js');
+      // Neue Fassung übernehmen - aber niemals mitten im Vortrag neu laden.
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || app.reloading) return;
+        if (app.engine && app.engine.running) {
+          toast('Neue Version verfügbar – nach dem Vortrag neu laden');
+          return;
+        }
+        app.reloading = true;
+        location.reload();
+      });
+    } catch (err) {
+      console.warn('SW', err);
+    }
   }
 
   if (!window.isSecureContext) {

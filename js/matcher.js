@@ -24,6 +24,11 @@ export const DEFAULTS = {
   backConfirm: 3,         // so viele Runden muss ein Ruecksprung bestaetigt sein
   backThreshold: 0.62,
   freewheelAfterMs: 2500, // ohne Treffer gilt: freies Sprechen
+  globalSearchAfterMs: 5000,  // so lange ohne Treffer: im ganzen Skript suchen
+  globalSearchEveryMs: 2500,  // Mindestabstand zwischen zwei globalen Suchen
+  globalThreshold: 0.6,       // Mindestguete fuer einen Treffer aus der Ferne
+  silenceAfterMs: 5000,       // so lange kein einziges Wort: es kommt kein Ton an
+  distancePenalty: 0.0002,    // bei Gleichstand gewinnt die naeherliegende Stelle
   stopwordWeight: 0.45,
   gapPenalty: 0.45,
   mismatchPenalty: 0.35,
@@ -66,7 +71,9 @@ export function levenshtein(a, b) {
 
 // Lokales Alignment der Probe gegen tokens[from..to).
 // Liefert { score (0..1), end (Tokenindex hinter dem Treffer) }.
-export function alignProbe(probe, weights, tokens, from, to, cfg) {
+// `bias` ({ ref, penalty }) laesst bei aehnlich guten Treffern den waehlen,
+// der naeher an der aktuellen Position liegt.
+export function alignProbe(probe, weights, tokens, from, to, cfg, bias = null) {
   const m = probe.length;
   const n = Math.max(0, to - from);
   if (!m || !n) return { score: 0, end: -1 };
@@ -78,6 +85,7 @@ export function alignProbe(probe, weights, tokens, from, to, cfg) {
   let prev = new Float32Array(n + 1);
   let cur = new Float32Array(n + 1);
   let best = 0;
+  let bestAdjusted = 0;
   let bestJ = -1;
 
   for (let i = 1; i <= m; i++) {
@@ -92,7 +100,12 @@ export function alignProbe(probe, weights, tokens, from, to, cfg) {
       let v = Math.max(0, diag, up, left);
       cur[j] = v;
       // Nur Treffer, die am Ende der Probe enden, bestimmen die Position.
-      if (i === m && v > best) { best = v; bestJ = j; }
+      if (i === m) {
+        const adjusted = bias
+          ? v - bias.penalty * maxWeight * Math.abs(from + j - bias.ref)
+          : v;
+        if (adjusted > bestAdjusted) { bestAdjusted = adjusted; best = v; bestJ = j; }
+      }
     }
     const tmp = prev; prev = cur; cur = tmp;
   }
@@ -116,6 +129,9 @@ export class Aligner {
     this.heard = [];            // rollierender Puffer normalisierter Woerter
     this.heardTotal = 0;
     this.lastMatchAt = 0;
+    this.startedAt = 0;
+    this.lastWordAt = 0;
+    this.lastGlobalSearchAt = 0;
     this.backCandidates = [];
     this.lastProbeKey = '';
   }
@@ -127,11 +143,32 @@ export class Aligner {
     this.heard = [];
     this.backCandidates = [];
     this.lastMatchAt = 0;
+    this.startedAt = 0;
+    this.lastWordAt = 0;
+    this.lastGlobalSearchAt = 0;
+  }
+
+  // Beginn des Zuhoerens. Ohne diesen Zeitpunkt koennte nie erkannt werden,
+  // dass von Anfang an kein einziger Treffer zustande kam.
+  begin(now = Date.now()) {
+    this.startedAt = now;
+    this.lastWordAt = 0;
+    this.lastGlobalSearchAt = now;
+  }
+
+  // Kommt ueberhaupt Sprache an? Wenn nicht, liegt es am Mikrofon und nicht
+  // am Abgleich - die Oberflaeche soll das unterscheiden koennen.
+  isSilent(now = Date.now()) {
+    const since = this.lastWordAt || this.startedAt;
+    return Boolean(since && now - since > this.cfg.silenceAfterMs);
   }
 
   // Woerter aus der Erkennung uebernehmen. `replaceTail` ersetzt die Woerter
   // der noch laufenden Aeusserung (Vosk liefert Teilergebnisse kumulativ).
   pushHeard(words, replaceTail = 0) {
+    const now = Date.now();
+    if (!this.startedAt) this.startedAt = now;
+    if (words.length) this.lastWordAt = now;
     if (replaceTail > 0) this.heard.splice(this.heard.length - replaceTail, replaceTail);
     for (const w of words) if (w) this.heard.push(w);
     this.heardTotal += words.length;
@@ -146,6 +183,7 @@ export class Aligner {
     this.backCandidates = [];
     this.state = 'tracking';
     this.lastMatchAt = Date.now();
+    this.lastGlobalSearchAt = this.lastMatchAt;
   }
 
   buildProbe(size) {
@@ -163,7 +201,15 @@ export class Aligner {
   // Ein Abgleichschritt. `now` ist injizierbar, damit Tests deterministisch sind.
   update(now = Date.now()) {
     const cfg = this.cfg;
-    if (!this.tokens.length || this.heard.length < 2) return this.snapshot();
+    if (!this.tokens.length) return this.snapshot();
+    if (this.heard.length < 2) {
+      if (this.isSilent(now)) this.state = 'silent';
+      return this.snapshot();
+    }
+    if (this.isSilent(now)) {
+      this.state = 'silent';
+      return this.snapshot();
+    }
 
     const { probe, weights } = this.buildProbe(cfg.probeSize);
     const free = this.state === 'freewheel';
@@ -206,27 +252,58 @@ export class Aligner {
       return this.snapshot();
     }
 
-    if (this.lastMatchAt && now - this.lastMatchAt > cfg.freewheelAfterMs) {
+    // Auch wenn es noch nie einen Treffer gab, muss der Zustand ehrlich sein.
+    const since = this.lastMatchAt || this.startedAt;
+    if (since && now - since > cfg.freewheelAfterMs) {
       this.state = 'freewheel';
+    }
+
+    // Nach laengerer Suche im Nahbereich einmal das ganze Skript durchsehen -
+    // sonst findet die Position nie zurueck, wenn weit entfernt eingestiegen wird.
+    if (since && now - since > cfg.globalSearchAfterMs &&
+        now - this.lastGlobalSearchAt > cfg.globalSearchEveryMs &&
+        this.heard.length >= 4) {
+      this.lastGlobalSearchAt = now;
+      const found = this.searchGlobally(now, cfg.globalThreshold);
+      if (found) return found;
     }
     return this.snapshot();
   }
 
+  // Sucht die beste Stelle im gesamten Skript. Bei aehnlich guten Treffern
+  // gewinnt der naeherliegende, damit wiederkehrende Formulierungen die
+  // Position nicht quer durchs Skript werfen.
+  searchGlobally(now, threshold) {
+    const cfg = this.cfg;
+    const { probe, weights } = this.buildProbe(Math.max(cfg.probeSize, 10));
+    if (probe.length < 3) return null;
+
+    const bias = { ref: this.position, penalty: cfg.distancePenalty };
+    let best = { score: 0, end: -1, adjusted: 0 };
+    const chunk = 400;
+    for (let from = 0; from < this.tokens.length; from += chunk) {
+      const to = Math.min(this.tokens.length, from + chunk + 40);
+      const hit = alignProbe(probe, weights, this.tokens, from, to, cfg, bias);
+      if (hit.end >= 0) {
+        const adjusted = hit.score - cfg.distancePenalty * Math.abs(hit.end - this.position);
+        if (adjusted > best.adjusted) best = { score: hit.score, end: hit.end, adjusted };
+      }
+      if (to >= this.tokens.length) break;
+    }
+
+    if (best.end < 0 || best.score < threshold) return null;
+    this.position = best.end;
+    this.confidence = best.score;
+    this.state = 'tracking';
+    this.lastMatchAt = now;
+    this.backCandidates = [];
+    return this.snapshot(true);
+  }
+
   // Globale Suche ueber das gesamte Skript (Knopf "Position suchen").
   resync(now = Date.now()) {
-    const cfg = this.cfg;
-    const { probe, weights } = this.buildProbe(Math.max(cfg.probeSize, 12));
-    if (probe.length < 3) return this.snapshot();
-    const { score, end } = alignProbe(probe, weights, this.tokens, 0, this.tokens.length, cfg);
-    if (score >= cfg.trackThreshold && end >= 0) {
-      this.position = end;
-      this.confidence = score;
-      this.state = 'tracking';
-      this.lastMatchAt = now;
-      this.backCandidates = [];
-      return this.snapshot(true);
-    }
-    return this.snapshot();
+    this.lastGlobalSearchAt = now;
+    return this.searchGlobally(now, this.cfg.trackThreshold) || this.snapshot();
   }
 
   snapshot(moved = false) {
