@@ -2,7 +2,10 @@ name: GitHub Pages
 
 on:
   push:
-    branches: [main]
+    # Der zweite Branch ist derzeit der Default-Branch des Repositories.
+    # GitHub Pages deployt nur von dort, solange das Environment github-pages
+    # auf den Default-Branch beschränkt ist.
+    branches: [main, claude/teleprompter-speech-recognition-mtd611]
   workflow_dispatch:
 
 permissions:
