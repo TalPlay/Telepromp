@@ -1,0 +1,11 @@
+{
+  "name": "telepromp",
+  "version": "1.0.0",
+  "description": "Teleprompter, der dem gesprochenen Wort folgt - Spracherkennung und Skript bleiben vollständig auf dem Gerät.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "serve": "npx --yes http-server -p 8080 -c-1 ."
+  }
+}

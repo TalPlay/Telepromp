@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Telepromp">
+  <rect width="512" height="512" rx="112" fill="#0f1115"/>
+  <rect x="96" y="128" width="320" height="26" rx="13" fill="#2a2f3a"/>
+  <rect x="96" y="188" width="240" height="26" rx="13" fill="#4f9dff"/>
+  <rect x="96" y="248" width="320" height="26" rx="13" fill="#e8eaf0"/>
+  <rect x="96" y="308" width="200" height="26" rx="13" fill="#ffcf5c"/>
+  <rect x="96" y="368" width="280" height="26" rx="13" fill="#2a2f3a"/>
+  <circle cx="416" cy="321" r="14" fill="#ffcf5c"/>
+</svg>

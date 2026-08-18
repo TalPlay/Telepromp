@@ -1,0 +1,189 @@
+// Spracherkennung: Mikrofon -> Vosk (WebAssembly, laeuft vollstaendig im Browser).
+// Es wird zu keinem Zeitpunkt Audio uebertragen; die Erkennung passiert im
+// Worker auf diesem Geraet.
+
+import { fetchModel } from './models.js';
+import { tokenizeWords } from './normalize.js';
+
+export class SpeechEngine {
+  constructor({ onWords, onStatus, onLevel, onError } = {}) {
+    this.onWords = onWords || (() => {});
+    this.onStatus = onStatus || (() => {});
+    this.onLevel = onLevel || (() => {});
+    this.onError = onError || (() => {});
+    this.model = null;
+    this.modelLang = null;
+    this.recognizer = null;
+    this.audioContext = null;
+    this.stream = null;
+    this.node = null;
+    this.source = null;
+    this.running = false;
+    this.partialWordCount = 0;   // Woerter der laufenden Aeusserung
+    this.lang = 'de';
+  }
+
+  get ready() {
+    return Boolean(this.model);
+  }
+
+  async loadModel(lang, onProgress = () => {}) {
+    if (this.model && this.modelLang === lang) return;
+    this.onStatus('loading-model');
+    const blob = await fetchModel(lang, onProgress);
+
+    if (this.model) {
+      try { this.model.terminate(); } catch { /* egal */ }
+      this.model = null;
+    }
+
+    const Vosk = globalThis.Vosk;
+    if (!Vosk || typeof Vosk.createModel !== 'function') {
+      throw new Error('Vosk-Laufzeit nicht geladen');
+    }
+
+    // Bevorzugt aus dem lokalen Blob laden - so wird kein zweiter Download
+    // ausgeloest und es funktioniert auch komplett offline.
+    const blobUrl = URL.createObjectURL(blob);
+    try {
+      this.model = await Vosk.createModel(blobUrl);
+    } catch (err) {
+      URL.revokeObjectURL(blobUrl);
+      const { MODELS } = await import('./models.js');
+      this.model = await Vosk.createModel(MODELS[lang].url);
+      this.modelLang = lang;
+      this.lang = lang;
+      this.onStatus('model-ready');
+      return;
+    }
+    URL.revokeObjectURL(blobUrl);
+    this.modelLang = lang;
+    this.lang = lang;
+    this.onStatus('model-ready');
+  }
+
+  async start(deviceId = null) {
+    if (this.running) return;
+    if (!this.model) throw new Error('Kein Sprachmodell geladen');
+
+    this.onStatus('starting');
+    const constraints = {
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    };
+    this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    if (this.audioContext.state === 'suspended') await this.audioContext.resume();
+
+    const sampleRate = this.audioContext.sampleRate;
+    this.recognizer = new this.model.KaldiRecognizer(sampleRate);
+    this.recognizer.setWords(false);
+
+    this.recognizer.on('partialresult', (message) => {
+      const text = message?.result?.partial || '';
+      const words = tokenizeWords(text, this.lang);
+      const replace = this.partialWordCount;
+      this.partialWordCount = words.length;
+      this.onWords(words, replace, 'partial');
+    });
+
+    this.recognizer.on('result', (message) => {
+      const text = message?.result?.text || '';
+      const words = tokenizeWords(text, this.lang);
+      const replace = this.partialWordCount;
+      this.partialWordCount = 0;
+      this.onWords(words, replace, 'final');
+    });
+
+    this.recognizer.on('error', (message) => {
+      this.onError(new Error(message?.error || 'Erkennungsfehler'));
+    });
+
+    this.source = this.audioContext.createMediaStreamSource(this.stream);
+    await this._attachProcessor();
+    this.running = true;
+    this.onStatus('listening');
+  }
+
+  async _attachProcessor() {
+    const ctx = this.audioContext;
+    const bufferSize = 4096;
+
+    // AudioWorklet ist der moderne Weg; ScriptProcessor bleibt als Rueckfall
+    // fuer aeltere Browser (u.a. aeltere iPad-Versionen).
+    if (ctx.audioWorklet) {
+      try {
+        await ctx.audioWorklet.addModule('js/audio-worklet.js');
+        this.node = new AudioWorkletNode(ctx, 'telepromp-capture', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+        });
+        this.node.port.onmessage = (event) => this._handleAudio(event.data);
+        this.source.connect(this.node);
+        // Stiller Ausgang, damit der Graph in allen Browsern laeuft.
+        const silence = ctx.createGain();
+        silence.gain.value = 0;
+        this.node.connect(silence).connect(ctx.destination);
+        return;
+      } catch (err) {
+        console.warn('AudioWorklet nicht verfügbar, nutze ScriptProcessor', err);
+      }
+    }
+
+    this.node = ctx.createScriptProcessor(bufferSize, 1, 1);
+    this.node.onaudioprocess = (event) => {
+      const input = event.inputBuffer.getChannelData(0);
+      this._handleAudio({ samples: new Float32Array(input) });
+    };
+    const silence = ctx.createGain();
+    silence.gain.value = 0;
+    this.source.connect(this.node);
+    this.node.connect(silence).connect(ctx.destination);
+  }
+
+  _handleAudio(data) {
+    if (!this.recognizer || !data || !data.samples) return;
+    const samples = data.samples;
+    try {
+      this.recognizer.acceptWaveformFloat(samples, this.audioContext.sampleRate);
+    } catch (err) {
+      this.onError(err);
+    }
+    let peak = 0;
+    for (let i = 0; i < samples.length; i += 16) {
+      const v = Math.abs(samples[i]);
+      if (v > peak) peak = v;
+    }
+    this.onLevel(peak);
+  }
+
+  stop() {
+    this.running = false;
+    try { if (this.node) { this.node.disconnect(); this.node.onaudioprocess = null; } } catch { /* egal */ }
+    try { if (this.source) this.source.disconnect(); } catch { /* egal */ }
+    try { if (this.stream) this.stream.getTracks().forEach((t) => t.stop()); } catch { /* egal */ }
+    try { if (this.recognizer) this.recognizer.remove(); } catch { /* egal */ }
+    try { if (this.audioContext) this.audioContext.close(); } catch { /* egal */ }
+    this.node = null;
+    this.source = null;
+    this.stream = null;
+    this.recognizer = null;
+    this.audioContext = null;
+    this.partialWordCount = 0;
+    this.onStatus('stopped');
+  }
+
+  async listMicrophones() {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter((d) => d.kind === 'audioinput');
+    } catch {
+      return [];
+    }
+  }
+}

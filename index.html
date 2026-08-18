@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Telepromp – Teleprompter mit Sprachverfolgung</title>
+<meta name="description" content="Teleprompter, der deinem gesprochenen Wort folgt. Läuft vollständig lokal im Browser.">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="css/app.css">
+<script src="vendor/vosk/vosk.js"></script>
+</head>
+<body data-view="library" data-theme="dark">
+
+<!-- ============ Bibliothek / Editor ============ -->
+<section id="view-library" class="view">
+  <header class="lib-head">
+    <h1>Telepromp</h1>
+    <p class="tagline">Teleprompter, der deinem gesprochenen Wort folgt – alles bleibt auf diesem Gerät.</p>
+  </header>
+
+  <div class="lib-body">
+    <aside class="lib-list">
+      <div class="lib-list-head">
+        <h2>Skripte</h2>
+        <button id="btn-new" class="btn btn-primary btn-sm">Neu</button>
+      </div>
+      <ul id="script-list" class="script-list"></ul>
+      <div class="lib-io">
+        <button id="btn-export" class="btn btn-ghost btn-sm">Exportieren</button>
+        <button id="btn-import" class="btn btn-ghost btn-sm">Importieren</button>
+        <input id="file-import" type="file" accept="application/json,.json" hidden>
+      </div>
+      <div class="model-box">
+        <h3>Sprachmodelle</h3>
+        <p class="hint">Einmal laden, danach offline verfügbar.</p>
+        <div id="model-status"></div>
+      </div>
+    </aside>
+
+    <main class="editor">
+      <div class="editor-head">
+        <input id="script-title" class="title-input" type="text" placeholder="Titel der Präsentation" autocomplete="off">
+        <select id="script-lang" class="select" aria-label="Sprache des Skripts">
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+
+      <div class="editor-tools">
+        <button id="btn-mark" class="btn btn-ghost btn-sm" title="Auswahl als wichtig markieren">== wichtig ==</button>
+        <button id="btn-bold" class="btn btn-ghost btn-sm" title="Auswahl betonen">** betont **</button>
+        <button id="btn-note" class="btn btn-ghost btn-sm" title="Zeile als Regieanweisung">&gt; Notiz</button>
+        <button id="btn-heading" class="btn btn-ghost btn-sm" title="Zeile als Kapitel">#&nbsp;Kapitel</button>
+        <span class="spacer"></span>
+        <button id="btn-load-demo" class="btn btn-ghost btn-sm">Beispiel einfügen</button>
+        <button id="btn-delete" class="btn btn-ghost btn-sm danger">Löschen</button>
+      </div>
+
+      <textarea id="script-source" class="source" spellcheck="false" placeholder="Skript hier einfügen.
+
+# Kapitelüberschrift für Sprungmarken
+> Regieanweisung – wird angezeigt, aber nicht mitgesprochen
+==Diese Kernaussage darfst du nicht vergessen==
+**betont** hebt nur optisch hervor"></textarea>
+
+      <div class="editor-foot">
+        <div class="stats" id="editor-stats"></div>
+        <div class="editor-actions">
+          <button id="btn-save" class="btn btn-ghost">Speichern</button>
+          <button id="btn-start" class="btn btn-primary">Vortrag starten</button>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ============ Prompter ============ -->
+<section id="view-prompter" class="view">
+  <div class="bar">
+    <button id="btn-back" class="btn btn-icon" title="Zurück zur Bibliothek" aria-label="Zurück">‹</button>
+    <button id="btn-listen" class="btn btn-primary">Zuhören starten</button>
+    <span id="pill-state" class="pill">bereit</span>
+    <span class="bar-sep"></span>
+    <button id="btn-follow" class="btn btn-ghost" title="Automatisch mitscrollen">Folgen: an</button>
+    <button id="btn-resync" class="btn btn-ghost" title="Position im ganzen Skript suchen">Position suchen</button>
+    <button id="btn-chapters" class="btn btn-ghost">Kapitel</button>
+    <span class="spacer"></span>
+    <span id="timer" class="timer" title="Verstrichene Zeit / geschätzte Restzeit">00:00</span>
+    <button id="btn-timer" class="btn btn-icon" title="Timer starten/pausieren">⏱</button>
+    <button id="btn-settings" class="btn btn-icon" title="Darstellung">☰</button>
+  </div>
+
+  <div id="progress" class="progress"><div id="progress-fill" class="progress-fill"></div></div>
+
+  <div class="stage">
+    <div id="scroller" class="scroller" tabindex="0">
+      <div id="doc" class="doc"></div>
+    </div>
+    <div id="readline" class="readline" aria-hidden="true"></div>
+    <div id="level" class="level" aria-hidden="true"><div id="level-fill"></div></div>
+
+    <aside id="reminders" class="reminders" aria-live="polite">
+      <div class="reminders-head">Nicht gesagt</div>
+      <ul id="reminder-list"></ul>
+    </aside>
+  </div>
+
+  <div id="panel-chapters" class="panel">
+    <div class="panel-head"><h2>Kapitel</h2><button class="btn btn-icon panel-close">×</button></div>
+    <ul id="chapter-list" class="chapter-list"></ul>
+  </div>
+
+  <div id="panel-settings" class="panel">
+    <div class="panel-head"><h2>Darstellung</h2><button class="btn btn-icon panel-close">×</button></div>
+    <label class="row">Schriftgröße <input id="set-font" type="range" min="18" max="72" step="1"><output id="out-font"></output></label>
+    <label class="row">Zeilenabstand <input id="set-line" type="range" min="1.2" max="2.4" step="0.05"><output id="out-line"></output></label>
+    <label class="row">Lesezeile <input id="set-readline" type="range" min="0.15" max="0.7" step="0.01"><output id="out-readline"></output></label>
+    <label class="row">Helles Design <input id="set-theme" type="checkbox"></label>
+    <label class="row">Spiegeln <input id="set-mirror" type="checkbox"></label>
+    <label class="row">Notizen zeigen <input id="set-notes" type="checkbox"></label>
+    <label class="row">Mikrofon
+      <select id="set-mic" class="select"></select>
+    </label>
+    <p class="hint" id="engine-info"></p>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+</section>
+
+<div id="overlay" class="overlay">
+  <div class="overlay-card">
+    <h2 id="overlay-title">Sprachmodell wird geladen</h2>
+    <p id="overlay-text">Einmalig, danach offline verfügbar.</p>
+    <div class="bar-progress"><div id="overlay-fill"></div></div>
+    <button id="overlay-close" class="btn btn-ghost btn-sm" hidden>Schließen</button>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
