@@ -120,6 +120,16 @@ derselben Adresse geladen wie die App – es geht kein Abruf an Dritte. In der
 Bibliothek zeigt die Übersicht, welche Modelle bereits offline verfügbar sind;
 dort lassen sie sich auch vorab laden. Die Sprache stellst du je Skript ein.
 
+Die Archive liegen in der Cache API unter einem versionierten Namen
+(`telepromp-models-v1`); der Service Worker entfernt beim Aktivieren alles, was
+nicht mehr dazugehört. Beim ersten Laden bittet die App um dauerhaften Speicher
+(`navigator.storage.persist()`) – ohne diese Zusage räumt der Browser bei
+Platzmangel auf, und Safari löscht Website-Daten schon nach etwa einer Woche
+ohne Besuch. Genau dann fehlte vor dem Vortrag das Modell. Die Übersicht zeigt,
+ob der Speicher dauerhaft ist, und bietet an, die Zusage nachzuholen. Ist der
+Cache nicht verfügbar – privates Fenster, Speicher voll –, lädt die App das
+Modell normal über das Netz, statt abzubrechen.
+
 ## Entwicklung
 
 ```bash

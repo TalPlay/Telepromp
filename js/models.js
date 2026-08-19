@@ -17,7 +17,37 @@ export const MODELS = {
   },
 };
 
+// Muss mit MODEL_CACHE in sw.js übereinstimmen: Beide greifen auf denselben
+// Speicher zu, und der Service Worker räumt beim Aktivieren alles auf, was
+// nicht mehr zu den aktuellen Namen passt.
 const CACHE_NAME = 'telepromp-models-v1';
+
+// Ohne diese Zusage räumt der Browser den Speicher bei Platzmangel weg - und
+// Safari löscht Website-Daten schon nach etwa einer Woche ohne Besuch. Genau
+// dann fehlt vor dem Vortrag das Modell, womöglich ohne offenes Netz.
+export async function requestPersistentStorage() {
+  if (!navigator.storage || !navigator.storage.persist) return null;
+  try {
+    if (await navigator.storage.persisted()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return null;
+  }
+}
+
+export async function storageStatus() {
+  const status = { persisted: null, usage: 0, quota: 0 };
+  if (!navigator.storage) return status;
+  try {
+    if (navigator.storage.persisted) status.persisted = await navigator.storage.persisted();
+    if (navigator.storage.estimate) {
+      const est = await navigator.storage.estimate();
+      status.usage = est.usage || 0;
+      status.quota = est.quota || 0;
+    }
+  } catch { /* Browser ohne Auskunft - nicht weiter schlimm */ }
+  return status;
+}
 
 export async function isModelCached(lang) {
   const model = MODELS[lang];
@@ -47,6 +77,11 @@ export async function fetchModel(lang, onProgress = () => {}) {
       }
     } catch { /* Cache nicht verfuegbar - dann eben frisch laden */ }
   }
+
+  // Vor dem Herunterladen um dauerhaften Speicher bitten: In diesem Moment
+  // gehört die Anfrage zu einer sichtbaren Nutzerabsicht, und Browser gewähren
+  // sie dann eher.
+  await requestPersistentStorage();
 
   const response = await fetch(model.url);
   if (!response.ok) throw new Error(`Modell nicht ladbar (${response.status})`);

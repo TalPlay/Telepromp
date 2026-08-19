@@ -5,7 +5,7 @@ import { Aligner } from './matcher.js';
 import { MarkTracker } from './reminders.js';
 import { Prompter } from './prompter.js';
 import { SpeechEngine } from './asr.js';
-import { MODELS, isModelCached, formatBytes } from './models.js';
+import { MODELS, isModelCached, formatBytes, storageStatus, requestPersistentStorage } from './models.js';
 import * as store from './storage.js';
 import { languageMismatch } from './language.js';
 import { DEMO_SCRIPT } from './demo.js';
@@ -573,6 +573,7 @@ async function refreshMicList() {
 async function refreshModelStatus() {
   const box = $('model-status');
   box.replaceChildren();
+  const storage = await storageStatus();
   for (const model of Object.values(MODELS)) {
     const cached = await isModelCached(model.id);
     const row = document.createElement('div');
@@ -599,6 +600,30 @@ async function refreshModelStatus() {
     row.appendChild(btn);
     box.appendChild(row);
   }
+
+  // Sichtbar machen, ob die Modelle sicher liegen oder vom System weggeräumt
+  // werden können.
+  const note = document.createElement('p');
+  note.className = 'hint';
+  if (storage.persisted === true) {
+    note.textContent = storage.usage
+      ? `Dauerhaft gespeichert · ${formatBytes(storage.usage)} belegt`
+      : 'Dauerhaft gespeichert';
+  } else if (storage.persisted === false) {
+    note.textContent = 'Der Browser darf diesen Speicher bei Platzmangel leeren. '
+      + 'Als App auf dem Startbildschirm bleibt er zuverlässiger erhalten.';
+    const ask = document.createElement('button');
+    ask.className = 'btn btn-ghost btn-sm';
+    ask.textContent = 'Dauerhaft speichern';
+    ask.addEventListener('click', async () => {
+      const granted = await requestPersistentStorage();
+      toast(granted ? 'Speicher ist jetzt dauerhaft' : 'Der Browser hat das abgelehnt');
+      refreshModelStatus();
+    });
+    note.appendChild(document.createElement('br'));
+    note.appendChild(ask);
+  }
+  if (note.textContent) box.appendChild(note);
 }
 
 function setPill(text, cls = '') {
