@@ -68,7 +68,7 @@ wie man sie ausspricht.
 | --- | --- |
 | **Zuhören starten** | Mikrofon an/aus (Leertaste) |
 | **DE / EN** | Sprache des Skripts – schaltet das Erkennungsmodell um |
-| **Folgen** | Automatisches Mitscrollen an/aus (Taste `F`) – schaltet sich ab, sobald du selbst scrollst |
+| **Folgen / Hier weiterlesen** | Sobald du selbst scrollst, pausiert das Mitscrollen und der Knopf wird zu **Hier weiterlesen**: ein Druck übernimmt die Stelle, die gerade an der Lesezeile steht (Taste `F`) |
 | **Position suchen** | Sucht deine Stelle im gesamten Skript (Taste `R`) – falls du bewusst woanders eingestiegen bist |
 | **Kapitel** | Direkt zu einem Abschnitt springen |
 | Tippen auf ein Wort | Setzt die Leseposition genau dorthin |

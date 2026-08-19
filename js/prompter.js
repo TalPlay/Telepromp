@@ -14,12 +14,15 @@ export class Prompter {
     this.readLine = 0.38;
     this.targetScroll = 0;
     this.animating = false;
+    this.expectedScroll = 0;   // was wir selbst gesetzt haben
     this._bindScroll();
   }
 
   _bindScroll() {
-    // Eigenes Scrollen des Nutzers schaltet das Mitlaufen ab.
+    // Eigenes Scrollen des Nutzers schaltet das Mitlaufen ab und stoppt eine
+    // laufende Animation sofort - sonst zieht sie gegen den Finger.
     const stop = () => {
+      this.animating = false;
       if (this.follow) {
         this.follow = false;
         this.onUserScroll();
@@ -27,6 +30,13 @@ export class Prompter {
     };
     this.scroller.addEventListener('wheel', stop, { passive: true });
     this.scroller.addEventListener('touchmove', stop, { passive: true });
+    this.scroller.addEventListener('pointerdown', () => { this.animating = false; });
+
+    // Alles, was sonst noch scrollt - Scrollbalken, Tastatur, Trackpad-Nachlauf:
+    // Weicht die Position von der zuletzt selbst gesetzten ab, war es der Nutzer.
+    this.scroller.addEventListener('scroll', () => {
+      if (Math.abs(this.scroller.scrollTop - this.expectedScroll) > 6) stop();
+    }, { passive: true });
 
     // Tippen auf ein Wort setzt die Position - aber nur, wenn nicht gewischt wurde.
     let downX = 0, downY = 0, downT = 0;
@@ -168,6 +178,7 @@ export class Prompter {
     this.targetScroll = Math.max(0, Math.min(target, this.scroller.scrollHeight - view));
     if (instant) {
       this.scroller.scrollTop = this.targetScroll;
+      this.expectedScroll = this.scroller.scrollTop;
       return;
     }
     this._animate();
@@ -178,17 +189,38 @@ export class Prompter {
     if (this.animating) return;
     this.animating = true;
     const step = () => {
+      // Greift der Nutzer ein, hört die Animation sofort auf.
+      if (!this.animating || !this.follow) {
+        this.animating = false;
+        return;
+      }
       const current = this.scroller.scrollTop;
       const diff = this.targetScroll - current;
       if (Math.abs(diff) < 0.6) {
         this.scroller.scrollTop = this.targetScroll;
+        this.expectedScroll = this.scroller.scrollTop;
         this.animating = false;
         return;
       }
       this.scroller.scrollTop = current + diff * 0.18;
+      this.expectedScroll = this.scroller.scrollTop;
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+  }
+
+  // Welches Wort steht gerade auf Höhe der Lesezeile? Das ist die Stelle, die
+  // der Nutzer meint, wenn er von Hand dorthin gescrollt hat.
+  positionAtReadLine() {
+    if (!this.wordEls.length) return 0;
+    const y = this.scroller.scrollTop + this.scroller.clientHeight * this.readLine;
+    let lo = 0, hi = this.wordEls.length - 1, best = this.wordEls[0];
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const el = this.wordEls[mid];
+      if (el.offsetTop <= y) { best = el; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return Number(best.dataset.ts) + (Number(best.dataset.tc) || 0);
   }
 
   setMarkStatuses(statuses) {
@@ -206,8 +238,10 @@ export class Prompter {
     if (!els || !els.length) return;
     const el = els[0];
     this.follow = false;
-    this.targetScroll = Math.max(0, el.offsetTop - this.scroller.clientHeight * this.readLine);
-    this._animate();
+    this.animating = false;
+    const target = Math.max(0, el.offsetTop - this.scroller.clientHeight * this.readLine);
+    this.scroller.scrollTop = target;
+    this.expectedScroll = target;
   }
 
   currentChapterIndex() {

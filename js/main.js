@@ -568,11 +568,30 @@ function setPill(text, cls = '') {
   el.className = 'pill' + (cls ? ' ' + cls : '');
 }
 
+// Nach eigenem Scrollen ist die sichtbare Stelle die richtige - der Prompter
+// übernimmt sie, statt zur alten Position zurückzuspringen.
+function resumeFollowing() {
+  if (!app.prompter) return;
+  if (app.prompter.follow) {
+    app.prompter.setFollow(false);
+    updateFollowButton();
+    return;
+  }
+  const index = app.prompter.positionAtReadLine();
+  app.aligner.setPosition(index);
+  app.prompter.setFollow(true);
+  app.prompter.updatePosition(index, { instant: true });
+  updateFollowButton();
+  toast('Weiter ab hier');
+}
+
 function updateFollowButton() {
   const on = app.prompter.follow;
   const btn = $('btn-follow');
-  btn.textContent = on ? 'Folgen: an' : 'Folgen: aus';
+  // Im gelösten Zustand beschreibt der Knopf, was ein Druck bewirkt.
+  btn.textContent = on ? 'Folgen: an' : 'Hier weiterlesen';
   btn.setAttribute('aria-pressed', String(on));
+  btn.classList.toggle('btn-primary', !on);
 }
 
 let toastTimer = null;
@@ -664,10 +683,7 @@ function bindEvents() {
     e.target.value = '';
   });
 
-  $('btn-follow').addEventListener('click', () => {
-    app.prompter.setFollow(!app.prompter.follow);
-    updateFollowButton();
-  });
+  $('btn-follow').addEventListener('click', resumeFollowing);
 
   $('btn-resync').addEventListener('click', () => {
     if (!app.aligner) return;
@@ -712,7 +728,7 @@ function bindEvents() {
     if (e.target.matches('input, textarea, select')) return;
     if (e.key === 'Escape') closePanels();
     if (e.key === ' ') { e.preventDefault(); toggleListening(); }
-    if (e.key.toLowerCase() === 'f') { app.prompter.setFollow(!app.prompter.follow); updateFollowButton(); }
+    if (e.key.toLowerCase() === 'f') resumeFollowing();
     if (e.key.toLowerCase() === 'r') $('btn-resync').click();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const delta = e.key === 'ArrowDown' ? 12 : -12;
@@ -730,7 +746,13 @@ function bindEvents() {
 
 async function init() {
   app.prompter = new Prompter($('scroller'), $('doc'), {
-    onUserScroll: () => updateFollowButton(),
+    onUserScroll: () => {
+      updateFollowButton();
+      if (!app.scrollHintShown) {
+        app.scrollHintShown = true;
+        toast('Mitscrollen pausiert – „Hier weiterlesen“ übernimmt deine Stelle');
+      }
+    },
     onSeek: (index) => {
       if (!app.aligner) return;
       app.aligner.setPosition(index);
