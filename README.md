@@ -37,6 +37,16 @@ eigenes Mikrofon zu, es gibt keine Verbindung zwischen beiden.
 **Exportieren** schreibt alle Skripte in eine JSON-Datei, **Importieren** liest
 sie wieder ein – per USB-Stick, AirDrop oder Mail. Ohne Cloud.
 
+## Sprache: der häufigste Stolperstein
+
+Das Sprachmodell muss zum Text passen. Ein deutsches Modell presst englische
+Rede in deutsche Wörter – dabei kommt Kauderwelsch heraus, der zu keiner Stelle
+im Skript passt, und der Prompter bleibt stehen. Die App erkennt die Sprache
+deines Textes deshalb selbst und weist dich im Editor darauf hin, wenn die
+Einstellung nicht dazu passt. In der Leiste oben zeigt ein Knopf die aktive
+Sprache (**DE** / **EN**); ein Tippen darauf schaltet um und lädt das passende
+Modell – auch mitten im Vortrag.
+
 ## Skript schreiben
 
 Text einfach einfügen; Absätze bleiben Absätze. Vier Zeichen steuern den Rest:
@@ -57,6 +67,7 @@ wie man sie ausspricht.
 | Bedienelement | Funktion |
 | --- | --- |
 | **Zuhören starten** | Mikrofon an/aus (Leertaste) |
+| **DE / EN** | Sprache des Skripts – schaltet das Erkennungsmodell um |
 | **Folgen** | Automatisches Mitscrollen an/aus (Taste `F`) – schaltet sich ab, sobald du selbst scrollst |
 | **Position suchen** | Sucht deine Stelle im gesamten Skript (Taste `R`) – falls du bewusst woanders eingestiegen bist |
 | **Kapitel** | Direkt zu einem Abschnitt springen |
@@ -66,6 +77,17 @@ wie man sie ausspricht.
 
 Der Zähler oben rechts zeigt die verstrichene Zeit und – aus deinem tatsächlichen
 Sprechtempo hochgerechnet – die geschätzte Restzeit.
+
+### Was die Statusanzeige sagt
+
+| Anzeige | Bedeutung |
+| --- | --- |
+| **hört zu** | Deine Stelle im Skript ist gefunden, alles läuft |
+| **freies Sprechen** | Ton kommt an, passt aber gerade zu keiner Stelle. Nach fünf Sekunden durchsucht die App das gesamte Skript nach dir |
+| **kein Ton** | Das Mikrofon liefert nichts – unter **☰** ein anderes auswählen |
+
+Daneben laufen die zuletzt erkannten Wörter mit. Daran siehst du sofort, ob das
+Mikrofon dich hört und wie gut es dich versteht.
 
 ### Wie das Mitlaufen sich verhält
 
@@ -109,6 +131,7 @@ ES-Module. Aufbau:
 | `js/normalize.js` | Wortnormalisierung, Zahlen und Abkürzungen wie gesprochen |
 | `js/matcher.js` | Lokales Alignment (Smith-Waterman) zwischen Sprache und Skript |
 | `js/reminders.js` | Zustand der wichtigen Stellen: gesagt, ausgelassen, nachgeholt |
+| `js/language.js` | Erkennt, ob ein Skript deutsch oder englisch ist |
 | `js/asr.js` | Mikrofon → Vosk-Worker |
 | `js/prompter.js` | Darstellung, Hervorhebung, weiches Scrollen |
 | `js/storage.js` | Skripte (IndexedDB) und Einstellungen (localStorage) |

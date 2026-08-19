@@ -120,6 +120,12 @@ body[data-view="prompter"] #view-prompter { display: flex; flex-direction: colum
 .editor { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
 .editor-head { display: flex; gap: 10px; }
 .title-input { flex: 1; font-size: 17px; }
+.lang-hint {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--mark-soft); border: 1px solid var(--mark); color: var(--text);
+  border-radius: var(--radius); padding: 10px 12px; font-size: 14px;
+}
+.lang-hint[hidden] { display: none; }
 .editor-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .source {
   flex: 1; min-height: 240px; resize: none;

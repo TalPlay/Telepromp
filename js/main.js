@@ -7,6 +7,7 @@ import { Prompter } from './prompter.js';
 import { SpeechEngine } from './asr.js';
 import { MODELS, isModelCached, formatBytes } from './models.js';
 import * as store from './storage.js';
+import { languageMismatch } from './language.js';
 import { DEMO_SCRIPT } from './demo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,12 +95,45 @@ async function saveCurrent({ silent = false } = {}) {
   return rec;
 }
 
+const LANG_LABEL = { de: 'Deutsch', en: 'English' };
+
+// Prüft, ob die eingestellte Sprache zum eingefügten Text passt. Ein deutsches
+// Modell macht aus englischer Rede Kauderwelsch - der Prompter bliebe stehen.
+function checkLanguage() {
+  const hint = $('lang-hint');
+  const source = $('script-source').value;
+  const configured = $('script-lang').value;
+  const other = languageMismatch(source, configured);
+
+  if (!other || app.langDismissed === source.length) {
+    hint.hidden = true;
+    return;
+  }
+  $('lang-hint-text').textContent =
+    `Der Text sieht nach ${LANG_LABEL[other]} aus, eingestellt ist ${LANG_LABEL[configured]}. `
+    + 'Mit der falschen Sprache erkennt der Prompter kein Wort.';
+  $('lang-hint-fix').textContent = `Auf ${LANG_LABEL[other]} umstellen`;
+  $('lang-hint-fix').onclick = () => {
+    $('script-lang').value = other;
+    hint.hidden = true;
+    updateEditorStats();
+    saveCurrent({ silent: true });
+    toast(`Sprache: ${LANG_LABEL[other]}`);
+  };
+  $('lang-hint-dismiss').onclick = () => {
+    app.langDismissed = source.length;
+    hint.hidden = true;
+  };
+  hint.hidden = false;
+}
+
 function updateEditorStats() {
   const source = $('script-source').value;
   const lang = $('script-lang').value;
   const parsed = parseScript(source, lang);
   const secs = estimateDuration(parsed.tokens.length, app.settings.wpm);
   const mins = Math.floor(secs / 60);
+  checkLanguage();
   $('editor-stats').textContent = parsed.tokens.length
     ? `${parsed.tokens.length} Wörter · ${parsed.marks.length} wichtige Stellen · ${parsed.chapters.length} Kapitel · ca. ${mins}:${String(Math.round(secs % 60)).padStart(2, '0')} min`
     : 'Noch kein Text.';
@@ -156,11 +190,52 @@ async function startPresentation() {
   updateTimerLabel();
 
   document.body.dataset.view = 'prompter';
+  updateLangButton();
+  const other = languageMismatch(source, lang);
+  if (other) toast(`Achtung: Text wirkt ${LANG_LABEL[other]}, Sprache steht auf ${LANG_LABEL[lang]}`);
   setPill('bereit');
   await refreshMicList();
   $('engine-info').textContent = `Erkennung: Vosk (${MODELS[lang].label}), läuft lokal auf diesem Gerät.`;
 
   if (!app.ticking) app.ticking = setInterval(tick, 220);
+}
+
+function updateLangButton() {
+  const lang = app.parsed?.lang || 'de';
+  $('btn-lang').textContent = lang.toUpperCase();
+  $('btn-lang').title = `Sprache: ${LANG_LABEL[lang]} – zum Umschalten tippen`;
+}
+
+// Sprachwechsel mitten im Vortrag: Skript neu einlesen (die Normalisierung von
+// Zahlen und Wörtern ist sprachabhängig) und das passende Modell laden.
+async function switchLanguage() {
+  if (!app.parsed) return;
+  const next = app.parsed.lang === 'de' ? 'en' : 'de';
+  const source = app.current ? app.current.source : $('script-source').value;
+  const wasListening = Boolean(app.engine && app.engine.running);
+  const ratio = app.parsed.tokens.length ? app.aligner.position / app.parsed.tokens.length : 0;
+
+  if (wasListening) app.engine.stop();
+
+  app.parsed = parseScript(source, next);
+  app.aligner = new Aligner(app.parsed);
+  app.marks = new MarkTracker(app.parsed);
+  app.prompter.render(app.parsed);
+  app.prompter.setFollow(true);
+  app.aligner.setPosition(Math.round(ratio * app.parsed.tokens.length));
+  app.prompter.updatePosition(app.aligner.position, { instant: true });
+  renderChapters();
+  renderReminders({ missed: [], resolved: [] });
+  updateLangButton();
+  $('script-lang').value = next;
+  await saveCurrent({ silent: true });
+  $('engine-info').textContent = `Erkennung: Vosk (${MODELS[next].label}), läuft lokal auf diesem Gerät.`;
+
+  if (wasListening) {
+    await toggleListening();
+  } else {
+    toast(`Sprache: ${LANG_LABEL[next]}`);
+  }
 }
 
 function backToLibrary() {
@@ -557,7 +632,11 @@ function bindEvents() {
 
   $('script-source').addEventListener('input', () => { updateEditorStats(); scheduleAutosave(); });
   $('script-title').addEventListener('input', scheduleAutosave);
-  $('script-lang').addEventListener('change', () => { updateEditorStats(); scheduleAutosave(); });
+  $('script-lang').addEventListener('change', () => {
+    app.langDismissed = null;
+    updateEditorStats();
+    scheduleAutosave();
+  });
 
   $('btn-export').addEventListener('click', async () => {
     const scripts = await store.listScripts();
@@ -603,6 +682,7 @@ function bindEvents() {
     }
   });
 
+  $('btn-lang').addEventListener('click', switchLanguage);
   $('btn-chapters').addEventListener('click', () => {
     $('panel-settings').classList.remove('open');
     $('panel-chapters').classList.toggle('open');
