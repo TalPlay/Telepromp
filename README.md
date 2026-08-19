@@ -26,6 +26,11 @@ vollständig offline, auch im Flugmodus.
 3. Einmal **Zuhören starten** drücken, damit das Sprachmodell geladen und im
    Gerät gespeichert wird. Ab dann geht es ohne Netz.
 
+Solange der Prompter zuhört, hält er den Bildschirm wach – ohne das würde ein
+Tablet mitten im Vortrag abdunkeln, weil du es ja nicht anfasst. Verweigert das
+Gerät diese Sperre, weist die App darauf hin; dann die automatische Sperre in
+den Geräteeinstellungen auf „Nie" stellen.
+
 Rechner und Tablet arbeiten unabhängig voneinander: Jedes Gerät hört über sein
 eigenes Mikrofon zu, es gibt keine Verbindung zwischen beiden.
 

@@ -269,6 +269,7 @@ async function toggleListening() {
       setOverlayText('Modell wird entpackt …');
     }
     await app.engine.start(app.settings.micDeviceId || null);
+    await keepScreenAwake();
     app.aligner.begin();
     app.silentWarned = false;
     hideOverlay();
@@ -291,6 +292,7 @@ async function toggleListening() {
 }
 
 function stopListening() {
+  releaseScreenLock();
   if (app.engine && app.engine.running) app.engine.stop();
   $('btn-listen').textContent = 'Zuhören starten';
   $('level-fill').style.height = '0%';
@@ -490,6 +492,43 @@ function updateTimerLabel() {
   const restMs = (remainingWords / currentWpm()) * 60000;
   el.textContent = `${fmtTime(elapsedMs())} · noch ${fmtTime(restMs)}`;
 }
+
+/* ---------------- Bildschirm wachhalten ---------------- */
+
+// Auf einem Tablet fasst man den Prompter während des Vortrags nicht an - ohne
+// diese Sperre dunkelt das Display nach ein bis zwei Minuten ab.
+async function keepScreenAwake() {
+  if (app.wakeLock) return;
+  if ('wakeLock' in navigator) {
+    try {
+      app.wakeLock = await navigator.wakeLock.request('screen');
+      app.wakeLock.addEventListener('release', () => { app.wakeLock = null; });
+      return;
+    } catch {
+      // Vom Browser abgelehnt, etwa bei niedrigem Akkustand.
+    }
+  }
+  // Ohne Sperre würde das Display mitten im Vortrag dunkel werden - einmal
+  // darauf hinweisen, damit die automatische Sperre abgeschaltet werden kann.
+  if (!app.wakeWarned) {
+    app.wakeWarned = true;
+    toast('Bildschirmsperre des Geräts bitte auf „Nie" stellen');
+  }
+}
+
+function releaseScreenLock() {
+  if (!app.wakeLock) return;
+  try { app.wakeLock.release(); } catch { /* schon freigegeben */ }
+  app.wakeLock = null;
+}
+
+// Nach einem Wechsel in eine andere App ist die Sperre weg und muss neu geholt
+// werden, sobald der Prompter wieder sichtbar ist.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && app.engine && app.engine.running) {
+    keepScreenAwake();
+  }
+});
 
 /* ---------------- Einstellungen & Oberfläche ---------------- */
 
