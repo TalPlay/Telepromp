@@ -63,6 +63,31 @@ Text einfach einfügen; Absätze bleiben Absätze. Vier Zeichen steuern den Rest
 | `**betont**` | Nur optische Hervorhebung |
 | `> Regieanweisung` | Notiz für dich (z. B. „Folie 3 zeigen“) – wird angezeigt, aber nicht mitgesprochen |
 
+### Skript einsprechen statt tippen
+
+Der Knopf **🎙 Diktieren** im Editor nimmt das Skript per Sprache auf – mit
+derselben lokalen Erkennung, es wird also auch hier nichts übertragen. Der
+Nebeneffekt ist der eigentliche Gewinn: Beim Formulieren hörst du schon, wie
+der Text später klingt.
+
+Die Erkennung liefert Text ohne Satzzeichen, deshalb sprichst du sie mit:
+
+| Gesagt | Ergebnis |
+| --- | --- |
+| „Punkt", „Komma", „Fragezeichen", „Ausrufezeichen", „Doppelpunkt" | `. , ? ! :` |
+| „neue Zeile" / „neuer Absatz" | Zeilenumbruch / Leerzeile |
+| „groß" | schreibt das nächste Wort groß (für Namen und Substantive) |
+
+Nach jedem Satzende wird automatisch großgeschrieben. Zwei Dinge, die du wissen
+solltest: Deutsche Substantive bleiben klein – der diktierte Text ist ein
+Rohentwurf, den du anschließend überfliegst. Und wenn du das Wort „Punkt"
+wirklich sagen willst („der wichtigste Punkt"), wird daraus ein Satzzeichen;
+solche Stellen tippst du besser.
+
+Beim Beenden wird der angefangene Satz noch übernommen. Sprichst du sehr lange
+ohne Pause, schließt die App zwischendurch selbst ab, damit der Text nicht erst
+am Ende erscheint.
+
 Zahlen, Prozente und gängige Abkürzungen musst du nicht ausschreiben: `25 %`,
 `1.200 Euro`, `z.B.` und `Mio.` werden beim Abgleich automatisch so behandelt,
 wie man sie ausspricht.
@@ -147,6 +172,7 @@ ES-Module. Aufbau:
 | `js/matcher.js` | Lokales Alignment (Smith-Waterman) zwischen Sprache und Skript |
 | `js/reminders.js` | Zustand der wichtigen Stellen: gesagt, ausgelassen, nachgeholt |
 | `js/language.js` | Erkennt, ob ein Skript deutsch oder englisch ist |
+| `js/dictation.js` | Diktat: Sprachbefehle, Satzzeichen, Großschreibung |
 | `js/asr.js` | Mikrofon → Vosk-Worker |
 | `js/prompter.js` | Darstellung, Hervorhebung, weiches Scrollen |
 | `js/storage.js` | Skripte (IndexedDB) und Einstellungen (localStorage) |

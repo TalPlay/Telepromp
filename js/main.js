@@ -8,6 +8,7 @@ import { SpeechEngine } from './asr.js';
 import { MODELS, isModelCached, formatBytes, storageStatus, requestPersistentStorage } from './models.js';
 import * as store from './storage.js';
 import { languageMismatch } from './language.js';
+import { appendDictation, commandHints } from './dictation.js';
 import { DEMO_SCRIPT } from './demo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -168,9 +169,80 @@ function scheduleAutosave() {
   autosaveTimer = setTimeout(() => saveCurrent({ silent: true }), 1200);
 }
 
+/* ---------------- Diktat ---------------- */
+
+// Das Skript lässt sich auch einsprechen. Das ist nicht nur bequem: Man hört
+// beim Formulieren, wie der Text später klingt.
+async function toggleDictation() {
+  if (app.dictating) {
+    stopDictation();
+    return;
+  }
+  const lang = $('script-lang').value;
+  try {
+    ensureEngine();
+    if (!app.engine.ready || app.engine.modelLang !== lang) {
+      showOverlay(`Sprachmodell ${MODELS[lang].label} wird geladen`,
+        'Einmalig ca. ' + formatBytes(MODELS[lang].size) + ' – danach offline verfügbar.');
+      await app.engine.loadModel(lang, ({ loaded, total, fromCache }) => {
+        setOverlayProgress(total ? loaded / total : 0, fromCache);
+      });
+      setOverlayText('Modell wird entpackt …');
+    }
+    app.dictating = true;
+    await app.engine.start(app.settings.micDeviceId || null);
+    // Ohne Sprechpause würde Vosk die Äußerung nie abschließen; nach rund
+    // zwanzig Wörtern wird deshalb ein Zwischenstand übernommen.
+    app.engine.autoFlushWords = 20;
+    await keepScreenAwake();
+    hideOverlay();
+    $('btn-dictate').textContent = '■ Diktat beenden';
+    $('btn-dictate').classList.add('btn-primary');
+    $('dictate-status').textContent = 'Sprich einfach los. Befehle: ' + commandHints(lang).join(', ');
+    $('dictate-preview').textContent = '';
+    $('dictate-bar').hidden = false;
+  } catch (err) {
+    app.dictating = false;
+    hideOverlay();
+    console.error(err);
+    const msg = String((err && err.message) || err);
+    toast(/Permission|NotAllowed/i.test(msg) ? 'Mikrofonzugriff wurde abgelehnt' : 'Diktat nicht möglich: ' + msg);
+  }
+}
+
+async function stopDictation() {
+  releaseScreenLock();
+  // Erst den angefangenen Satz sichern, dann abschalten.
+  if (app.engine && app.engine.running) {
+    await app.engine.flushFinal();
+    app.engine.autoFlushWords = 0;
+    app.engine.stop();
+  }
+  app.dictating = false;
+  $('btn-dictate').textContent = '🎙 Diktieren';
+  $('btn-dictate').classList.remove('btn-primary');
+  $('dictate-bar').hidden = true;
+  saveCurrent({ silent: true });
+}
+
+function handleDictation(kind, rawText) {
+  if (kind === 'partial') {
+    $('dictate-preview').textContent = rawText || '';
+    return;
+  }
+  if (!rawText || !rawText.trim()) return;
+  const ta = $('script-source');
+  ta.value = appendDictation(ta.value, rawText, $('script-lang').value);
+  ta.scrollTop = ta.scrollHeight;
+  $('dictate-preview').textContent = '';
+  updateEditorStats();
+  scheduleAutosave();
+}
+
 /* ---------------- Vortrag ---------------- */
 
 async function startPresentation() {
+  if (app.dictating) await stopDictation();
   const rec = await saveCurrent({ silent: true });
   const source = rec ? rec.source : $('script-source').value;
   const lang = rec ? rec.lang : $('script-lang').value;
@@ -246,6 +318,17 @@ function backToLibrary() {
   refreshScriptList();
 }
 
+function ensureEngine() {
+  if (app.engine) return app.engine;
+  app.engine = new SpeechEngine({
+    onWords: handleWords,
+    onStatus: handleEngineStatus,
+    onLevel: (peak) => { $('level-fill').style.height = `${Math.min(100, peak * 220)}%`; },
+    onError: (err) => { console.error(err); if (!app.dictating) setPill('Fehler', 'error'); },
+  });
+  return app.engine;
+}
+
 async function toggleListening() {
   if (app.engine && app.engine.running) {
     stopListening();
@@ -253,14 +336,7 @@ async function toggleListening() {
   }
   const lang = app.parsed?.lang || 'de';
   try {
-    if (!app.engine) {
-      app.engine = new SpeechEngine({
-        onWords: handleWords,
-        onStatus: handleEngineStatus,
-        onLevel: (peak) => { $('level-fill').style.height = `${Math.min(100, peak * 220)}%`; },
-        onError: (err) => { console.error(err); setPill('Fehler', 'error'); },
-      });
-    }
+    ensureEngine();
     if (!app.engine.ready || app.engine.modelLang !== lang) {
       showOverlay(`Sprachmodell ${MODELS[lang].label} wird geladen`, 'Einmalig ca. ' + formatBytes(MODELS[lang].size) + ' – danach offline verfügbar.');
       await app.engine.loadModel(lang, ({ loaded, total, fromCache }) => {
@@ -301,12 +377,17 @@ function stopListening() {
 }
 
 function handleEngineStatus(status) {
+  if (app.dictating) return;
   if (status === 'listening') setPill('hört zu', 'listening');
   if (status === 'stopped') setPill('pausiert');
   if (status === 'loading-model') setPill('Modell lädt …');
 }
 
-function handleWords(words, replaceTail) {
+function handleWords(words, replaceTail, kind, rawText) {
+  if (app.dictating) {
+    handleDictation(kind, rawText);
+    return;
+  }
   if (!app.aligner) return;
   app.aligner.pushHeard(words, replaceTail);
   showHeard();
@@ -708,6 +789,7 @@ function bindEvents() {
     saveCurrent({ silent: true });
   });
 
+  $('btn-dictate').addEventListener('click', toggleDictation);
   $('btn-mark').addEventListener('click', () => wrapSelection('==', '=='));
   $('btn-bold').addEventListener('click', () => wrapSelection('**', '**'));
   $('btn-note').addEventListener('click', () => prefixLine('> '));

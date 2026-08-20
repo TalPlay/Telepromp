@@ -64,8 +64,15 @@
         <button id="btn-note" class="btn btn-ghost btn-sm" title="Zeile als Regieanweisung">&gt; Notiz</button>
         <button id="btn-heading" class="btn btn-ghost btn-sm" title="Zeile als Kapitel">#&nbsp;Kapitel</button>
         <span class="spacer"></span>
+        <button id="btn-dictate" class="btn btn-ghost btn-sm">🎙 Diktieren</button>
         <button id="btn-load-demo" class="btn btn-ghost btn-sm">Beispiel einfügen</button>
         <button id="btn-delete" class="btn btn-ghost btn-sm danger">Löschen</button>
+      </div>
+
+      <div id="dictate-bar" class="dictate-bar" hidden>
+        <span class="dictate-dot"></span>
+        <span id="dictate-status">Sprich einfach los – der Text erscheint unten.</span>
+        <span id="dictate-preview" class="dictate-preview"></span>
       </div>
 
       <textarea id="script-source" class="source" spellcheck="false" placeholder="Skript hier einfügen.

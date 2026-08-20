@@ -127,6 +127,21 @@ body[data-view="prompter"] #view-prompter { display: flex; flex-direction: colum
 }
 .lang-hint[hidden] { display: none; }
 .editor-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.dictate-bar {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--accent-soft); border: 1px solid var(--accent);
+  border-radius: var(--radius); padding: 8px 12px; font-size: 13px;
+}
+.dictate-bar[hidden] { display: none; }
+.dictate-dot {
+  width: 9px; height: 9px; border-radius: 50%; background: var(--miss); flex: none;
+  animation: blink 1.4s ease-in-out infinite;
+}
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.dictate-preview {
+  color: var(--text-dim); font-style: italic; flex: 1;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left;
+}
 .source {
   flex: 1; min-height: 240px; resize: none;
   font: 15px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

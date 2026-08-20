@@ -21,6 +21,10 @@ export class SpeechEngine {
     this.running = false;
     this.partialWordCount = 0;   // Woerter der laufenden Aeusserung
     this.lang = 'de';
+    // Beim Diktat wird ein Zwischenstand nach genug Woertern abgeschlossen,
+    // damit auch ohne Sprechpause Text im Editor ankommt.
+    this.autoFlushWords = 0;
+    this._flushDone = null;
   }
 
   get ready() {
@@ -88,7 +92,8 @@ export class SpeechEngine {
       const words = tokenizeWords(text, this.lang);
       const replace = this.partialWordCount;
       this.partialWordCount = words.length;
-      this.onWords(words, replace, 'partial');
+      this.onWords(words, replace, 'partial', text);
+      if (this.autoFlushWords && words.length >= this.autoFlushWords) this.flushFinal();
     });
 
     this.recognizer.on('result', (message) => {
@@ -96,7 +101,12 @@ export class SpeechEngine {
       const words = tokenizeWords(text, this.lang);
       const replace = this.partialWordCount;
       this.partialWordCount = 0;
-      this.onWords(words, replace, 'final');
+      this.onWords(words, replace, 'final', text);
+      if (this._flushDone) {
+        const done = this._flushDone;
+        this._flushDone = null;
+        done();
+      }
     });
 
     this.recognizer.on('error', (message) => {
@@ -160,6 +170,25 @@ export class SpeechEngine {
       if (v > peak) peak = v;
     }
     this.onLevel(peak);
+  }
+
+  // Schließt die laufende Äußerung ab, damit ihr Text nicht verloren geht -
+  // etwa wenn das Diktat ohne Sprechpause beendet wird.
+  flushFinal(timeoutMs = 900) {
+    if (!this.recognizer) return Promise.resolve();
+    if (this._flushDone) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => { if (!settled) { settled = true; this._flushDone = null; resolve(); } };
+      this._flushDone = finish;
+      try {
+        this.recognizer.retrieveFinalResult();
+      } catch {
+        finish();
+        return;
+      }
+      setTimeout(finish, timeoutMs);
+    });
   }
 
   stop() {
