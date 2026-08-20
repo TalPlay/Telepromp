@@ -77,6 +77,16 @@ Die Erkennung liefert Text ohne Satzzeichen, deshalb sprichst du sie mit:
 | „Punkt", „Komma", „Fragezeichen", „Ausrufezeichen", „Doppelpunkt" | `. , ? ! :` |
 | „neue Zeile" / „neuer Absatz" | Zeilenumbruch / Leerzeile |
 | „groß" | schreibt das nächste Wort groß (für Namen und Substantive) |
+| „wichtig" … „wichtig" | `==Markierung==` – der Teil dazwischen wird zur Kernaussage |
+| „betont" … „betont" | `**Betonung**` |
+| „Kapitel" / „Abschnitt" | beginnt eine Überschrift (`#` bzw. `##`) |
+| „Notiz" | beginnt eine Regieanweisung (`>`) |
+
+Bei Überschriften und Notizen beendet ein gesprochenes „Punkt" die Zeile, statt
+einen Punkt zu setzen. Damit lässt sich ein Skript komplett freihändig anlegen:
+„Kapitel Ergebnisse Punkt – unser Umsatz ist wichtig um 25 Prozent gestiegen
+wichtig Punkt – Notiz Umsatzfolie zeigen Punkt". Eine Markierung, die du zu
+schließen vergisst, schließt die App beim Beenden selbst.
 
 Nach jedem Satzende wird automatisch großgeschrieben. Zwei Dinge, die du wissen
 solltest: Deutsche Substantive bleiben klein – der diktierte Text ist ein

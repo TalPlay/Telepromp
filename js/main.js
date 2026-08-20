@@ -8,7 +8,7 @@ import { SpeechEngine } from './asr.js';
 import { MODELS, isModelCached, formatBytes, storageStatus, requestPersistentStorage } from './models.js';
 import * as store from './storage.js';
 import { languageMismatch } from './language.js';
-import { appendDictation, commandHints } from './dictation.js';
+import { appendDictation, commandHints, commandList, closeOpenMarkers } from './dictation.js';
 import { DEMO_SCRIPT } from './demo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -198,7 +198,8 @@ async function toggleDictation() {
     hideOverlay();
     $('btn-dictate').textContent = '■ Diktat beenden';
     $('btn-dictate').classList.add('btn-primary');
-    $('dictate-status').textContent = 'Sprich einfach los. Befehle: ' + commandHints(lang).join(', ');
+    $('dictate-status').textContent = 'Befehle: ' + commandHints(lang).join(', ');
+    $('dictate-status').title = commandList(lang).join('\n');
     $('dictate-preview').textContent = '';
     $('dictate-bar').hidden = false;
   } catch (err) {
@@ -219,6 +220,16 @@ async function stopDictation() {
     app.engine.stop();
   }
   app.dictating = false;
+
+  // Eine vergessene Markierung würde den Rest des Skripts einfärben.
+  const ta = $('script-source');
+  const closed = closeOpenMarkers(ta.value);
+  if (closed !== ta.value) {
+    ta.value = closed;
+    updateEditorStats();
+    toast('Offene Markierung wurde geschlossen');
+  }
+
   $('btn-dictate').textContent = '🎙 Diktieren';
   $('btn-dictate').classList.remove('btn-primary');
   $('dictate-bar').hidden = true;

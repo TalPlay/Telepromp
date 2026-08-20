@@ -23,6 +23,17 @@ const COMMANDS = {
     'absatz': { newline: 2 },
     'groß': { capitalizeNext: true },
     'gross': { capitalizeNext: true },
+    'wichtig': { toggle: '==' },
+    'wichtig anfang': { open: '==' },
+    'wichtig ende': { close: '==' },
+    'betont': { toggle: '**' },
+    'betont anfang': { open: '**' },
+    'betont ende': { close: '**' },
+    'kapitel': { line: '# ' },
+    'überschrift': { line: '# ' },
+    'abschnitt': { line: '## ' },
+    'notiz': { line: '> ' },
+    'regieanweisung': { line: '> ' },
   },
   en: {
     'period': { punct: '.' },
@@ -39,10 +50,45 @@ const COMMANDS = {
     'new line': { newline: 1 },
     'new paragraph': { newline: 2 },
     'capital': { capitalizeNext: true },
+    'important': { toggle: '==' },
+    'important start': { open: '==' },
+    'important end': { close: '==' },
+    'emphasis': { toggle: '**' },
+    'chapter': { line: '# ' },
+    'heading': { line: '# ' },
+    'section': { line: '## ' },
+    'note': { line: '> ' },
   },
 };
 
 const SENTENCE_END = /[.!?]$/;
+const MARKERS = ['==', '**'];
+
+function lastLineOf(text) {
+  return text.slice(text.lastIndexOf('\n') + 1);
+}
+
+// Überschriften und Regieanweisungen sind Zeilen, keine Sätze: Ein gesprochenes
+// "Punkt" beendet dort die Zeile, statt einen Punkt zu setzen.
+function inStructuredLine(text) {
+  return /^(#{1,3}|>)\s/.test(lastLineOf(text));
+}
+
+// Steht gerade eine Markierung offen? Das steht im Text selbst - eine ungerade
+// Zahl an Markern bedeutet: noch nicht geschlossen.
+export function markerOpen(text, marker) {
+  const count = text.split(marker).length - 1;
+  return count % 2 === 1;
+}
+
+// Am Ende des Diktats offen gebliebene Markierungen schließen.
+export function closeOpenMarkers(text) {
+  let out = text;
+  for (const marker of MARKERS) {
+    if (markerOpen(out, marker)) out = out.replace(/\s+$/, '') + marker;
+  }
+  return out;
+}
 
 function capitalize(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
@@ -53,6 +99,10 @@ function needsCapital(text) {
   const trimmed = text.replace(/[\s]+$/, '');
   if (!trimmed) return true;
   if (/\n$/.test(text)) return true;
+  // Direkt hinter "# " oder "> " beginnt ebenfalls etwas Neues.
+  if (/^(#{1,3}|>)\s*$/.test(lastLineOf(text))) return true;
+  const openMarker = MARKERS.find((m) => trimmed.endsWith(m));
+  if (openMarker) return needsCapital(trimmed.slice(0, -openMarker.length));
   const lastChar = trimmed.slice(-1);
   return SENTENCE_END.test(lastChar) || lastChar === ':';
 }
@@ -75,7 +125,29 @@ export function appendDictation(existing, spoken, lang = 'de') {
       if (pair && commands[pair]) i++;
 
       if (command.punct) {
+        // In einer Überschrift oder Notiz beendet ein Satzzeichen die Zeile.
+        if (inStructuredLine(text) && /[.!?]/.test(command.punct)) {
+          text = text.replace(/[ \t]+$/, '') + '\n\n';
+          continue;
+        }
         text = text.replace(/\s+$/, '') + command.punct;
+        continue;
+      }
+      if (command.line) {
+        text = text.replace(/\s+$/, '');
+        text += (text ? '\n\n' : '') + command.line;
+        continue;
+      }
+      if (command.toggle) {
+        if (markerOpen(text, command.toggle)) {
+          text = text.replace(/\s+$/, '') + command.toggle;
+        } else {
+          pendingOpen = command.toggle;
+        }
+        continue;
+      }
+      if (command.close) {
+        if (markerOpen(text, command.close)) text = text.replace(/\s+$/, '') + command.close;
         continue;
       }
       if (command.newline) {
@@ -83,6 +155,7 @@ export function appendDictation(existing, spoken, lang = 'de') {
         continue;
       }
       if (command.open) {
+        if (MARKERS.includes(command.open) && markerOpen(text, command.open)) continue;
         pendingOpen = command.open;
         continue;
       }
@@ -104,18 +177,37 @@ export function appendDictation(existing, spoken, lang = 'de') {
     if (capitalizeNext || needsCapital(text)) word = capitalize(word);
     capitalizeNext = false;
 
-    const glued = /[\n]$/.test(text) || text === '';
+    const glued = /[\n]$/.test(text) || text === ''
+      || MARKERS.some((m) => text.endsWith(m) && markerOpen(text, m));
     const separator = glued ? '' : (/\s$/.test(text) ? '' : ' ');
     text += separator + pendingOpen + word;
     pendingOpen = '';
   }
 
+  // Ein Marker am Ende der Äußerung bleibt im Text stehen, damit die nächste
+  // Äußerung nach der Sprechpause dahinter weiterschreibt.
+  if (pendingOpen) {
+    text += (text && !/\s$/.test(text) ? ' ' : '') + pendingOpen;
+  }
+
   return text;
+}
+
+// Vollständige Übersicht für die Oberfläche.
+export function commandList(lang = 'de') {
+  return lang === 'en'
+    ? ['period / comma / question mark → . , ?', 'new line, new paragraph',
+       'capital → next word capitalised', 'important … important → ==marked==',
+       'emphasis … emphasis → **bold**', 'chapter, section → heading', 'note → stage direction']
+    : ['Punkt / Komma / Fragezeichen → . , ?', 'neue Zeile, neuer Absatz',
+       'groß → nächstes Wort groß', 'wichtig … wichtig → ==Markierung==',
+       'betont … betont → **Betonung**', 'Kapitel, Abschnitt → Überschrift',
+       'Notiz → Regieanweisung'];
 }
 
 // Kurzhilfe für die Oberfläche.
 export function commandHints(lang = 'de') {
   return lang === 'en'
-    ? ['period', 'comma', 'question mark', 'new line', 'new paragraph', 'capital']
-    : ['Punkt', 'Komma', 'Fragezeichen', 'neue Zeile', 'neuer Absatz', 'groß'];
+    ? ['period', 'comma', 'new paragraph', 'capital', 'important', 'chapter', 'note']
+    : ['Punkt', 'Komma', 'neuer Absatz', 'groß', 'wichtig', 'Kapitel', 'Notiz'];
 }
