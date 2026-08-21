@@ -81,6 +81,7 @@ export const DEFAULT_SETTINGS = {
   showNotes: true,
   wpm: 130,
   autoScroll: true,
+  restrictVocabulary: true,   // Erkennung auf die Wörter des Skripts beschränken
   lastScriptId: null,
   micDeviceId: null,
 };

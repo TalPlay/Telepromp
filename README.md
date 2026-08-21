@@ -205,6 +205,23 @@ etwa ein Drittel der Wörter richtig ankommt. Gemessen an einem 90-Wörter-Absch
 | 40 % | 88 |
 | 60 % | 90 |
 
+Den größten Sprung bringt aber etwas anderes: Beim Vortrag ist das Skript
+bekannt, also muss der Erkenner nicht aus dem gesamten Wortschatz raten.
+Standardmäßig wählt er nur noch aus den Wörtern deines Skripts (abschaltbar
+unter **☰**, „Nur Skriptwörter erkennen"). Damit werden auch Fachbegriffe
+getroffen, die das Modell sonst nicht kennt – gemessen an einem Satz mit
+„Konnektivität, Effizienz und Erfahrung":
+
+| | erkannt als | Trefferquote |
+| --- | --- | --- |
+| freier Wortschatz | „kollektivität … safe ahnung beträfen" | 19 von 26 |
+| nur Skriptwörter | „konnektivität … betreffen" | 25 von 25 |
+
+Für alles, was nicht im Skript steht, bleibt Raum: Der Erkenner darf es als
+unbekannt markieren, statt es zu einem Skriptwort zu verbiegen. Beim **Diktat**
+greift das naturgemäß nicht – dort entsteht der Text ja erst, und Fachbegriffe
+bleiben dort die Schwachstelle des kompakten Modells.
+
 Zwei Dinge kosten dagegen wirklich Qualität, und die siehst du in der Leiste
 oben und unter **☰**:
 

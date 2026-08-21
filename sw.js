@@ -1,6 +1,6 @@
 // Service Worker: App offline verfügbar halten, Modelle aus dem Cache liefern.
 
-const APP_CACHE = 'telepromp-app-v3';
+const APP_CACHE = 'telepromp-app-v4';
 const MODEL_CACHE = 'telepromp-models-v1';
 
 const APP_SHELL = [

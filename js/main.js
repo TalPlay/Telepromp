@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 
 // Bei jedem Deploy hochzählen: So ist in der App ablesbar, welcher Stand
 // tatsächlich läuft - sonst rätselt man bei Rückmeldungen über alte Fassungen.
-export const APP_VERSION = '2026-08-19.2';
+export const APP_VERSION = '2026-08-19.3';
 
 const app = {
   settings: store.loadSettings(),
@@ -247,7 +247,9 @@ function handleDictation(kind, rawText) {
   }
   if (!rawText || !rawText.trim()) return;
   const ta = $('script-source');
-  ta.value = appendDictation(ta.value, rawText, $('script-lang').value);
+  const bereinigt = rawText.replace(/\[unk\]/g, '').replace(/\s+/g, ' ').trim();
+  if (!bereinigt) return;
+  ta.value = appendDictation(ta.value, bereinigt, $('script-lang').value);
   ta.scrollTop = ta.scrollHeight;
   $('dictate-preview').textContent = '';
   updateEditorStats();
@@ -299,6 +301,7 @@ function showEngineInfo() {
       + (engine.modelLang !== lang ? ' ⚠ passt nicht zum Skript' : ''));
   }
   if (d) {
+    parts.push(d.vocabulary ? 'Wortschatz: nur Skriptwörter' : 'Wortschatz: frei');
     parts.push(`Mikrofon: ${d.device}`);
     parts.push(`Aufnahme: ${d.inputRate ? Math.round(d.inputRate / 1000) + ' kHz' : 'unbekannt'}`
       + ` → Erkennung: ${Math.round(d.contextRate / 1000)} kHz`);
@@ -360,6 +363,18 @@ function backToLibrary() {
   refreshScriptList();
 }
 
+// Wortschatz des Skripts für die Erkennung. Mehr als ein paar tausend Wörter
+// bringen nichts und können das Modell überfordern.
+function buildVocabulary() {
+  if (app.settings.restrictVocabulary === false || !app.parsed) return null;
+  const seen = new Set();
+  for (const token of app.parsed.tokens) {
+    if (token.w && token.w.length > 1) seen.add(token.w);
+    if (seen.size >= 2000) break;
+  }
+  return seen.size >= 10 ? [...seen] : null;
+}
+
 function ensureEngine() {
   if (app.engine) return app.engine;
   app.engine = new SpeechEngine({
@@ -386,7 +401,7 @@ async function toggleListening() {
       });
       setOverlayText('Modell wird entpackt …');
     }
-    await app.engine.start(app.settings.micDeviceId || null);
+    await app.engine.start(app.settings.micDeviceId || null, buildVocabulary());
     await keepScreenAwake();
     showEngineInfo();
     app.aligner.begin();
@@ -673,6 +688,7 @@ function applySettings() {
   $('set-theme').checked = s.theme === 'light';
   $('set-mirror').checked = Boolean(s.mirror);
   $('set-notes').checked = s.showNotes !== false;
+  $('set-vocab').checked = s.restrictVocabulary !== false;
   store.saveSettings(s);
 }
 
@@ -906,6 +922,16 @@ function bindEvents() {
   $('set-theme').addEventListener('change', (e) => { app.settings.theme = e.target.checked ? 'light' : 'dark'; applySettings(); });
   $('set-mirror').addEventListener('change', (e) => { app.settings.mirror = e.target.checked; applySettings(); });
   $('set-notes').addEventListener('change', (e) => { app.settings.showNotes = e.target.checked; applySettings(); });
+  $('set-vocab').addEventListener('change', async (e) => {
+    app.settings.restrictVocabulary = e.target.checked;
+    store.saveSettings(app.settings);
+    if (app.engine && app.engine.running) {
+      app.engine.stop();
+      await app.engine.start(app.settings.micDeviceId || null, buildVocabulary());
+      showEngineInfo();
+    }
+    toast(e.target.checked ? 'Erkennung auf Skriptwörter beschränkt' : 'Freie Erkennung');
+  });
   $('set-mic').addEventListener('change', async (e) => {
     app.settings.micDeviceId = e.target.value || null;
     store.saveSettings(app.settings);

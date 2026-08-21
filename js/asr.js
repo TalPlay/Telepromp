@@ -5,6 +5,10 @@
 import { fetchModel } from './models.js';
 import { tokenizeWords } from './normalize.js';
 
+// Platzhalter, den der Erkenner für alles ausgibt, was nicht im Wortschatz
+// steht. Für den Abgleich ist er wertlos und würde die Güte verwässern.
+const UNKNOWN = 'unk';
+
 // Abtastrate, auf die die Vosk-Modelle trainiert sind.
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -71,7 +75,11 @@ export class SpeechEngine {
     this.onStatus('model-ready');
   }
 
-  async start(deviceId = null) {
+  // `vocabulary` beschränkt die Erkennung auf die Wörter des Skripts. Das
+  // hebt die Trefferquote deutlich, weil der Erkenner nicht mehr aus dem
+  // gesamten Wortschatz raten muss. "[unk]" lässt Raum für alles, was nicht
+  // im Skript steht - sonst würde freies Sprechen zu Skriptwörtern verbogen.
+  async start(deviceId = null, vocabulary = null) {
     if (this.running) return;
     if (!this.model) throw new Error('Kein Sprachmodell geladen');
 
@@ -101,12 +109,25 @@ export class SpeechEngine {
 
     const sampleRate = this.audioContext.sampleRate;
     this.diagnostics = this._collectDiagnostics(sampleRate);
-    this.recognizer = new this.model.KaldiRecognizer(sampleRate);
+
+    this.usingVocabulary = false;
+    if (vocabulary && vocabulary.length) {
+      try {
+        const grammar = JSON.stringify([...vocabulary, '[unk]']);
+        this.recognizer = new this.model.KaldiRecognizer(sampleRate, grammar);
+        this.usingVocabulary = true;
+      } catch (err) {
+        console.warn('Skriptwortschatz nicht nutzbar, erkenne frei', err);
+      }
+    }
+    if (!this.recognizer) {
+      this.recognizer = new this.model.KaldiRecognizer(sampleRate);
+    }
     this.recognizer.setWords(false);
 
     this.recognizer.on('partialresult', (message) => {
       const text = message?.result?.partial || '';
-      const words = tokenizeWords(text, this.lang);
+      const words = tokenizeWords(text, this.lang).filter((w) => w !== UNKNOWN);
       const replace = this.partialWordCount;
       this.partialWordCount = words.length;
       this.onWords(words, replace, 'partial', text);
@@ -115,7 +136,7 @@ export class SpeechEngine {
 
     this.recognizer.on('result', (message) => {
       const text = message?.result?.text || '';
-      const words = tokenizeWords(text, this.lang);
+      const words = tokenizeWords(text, this.lang).filter((w) => w !== UNKNOWN);
       const replace = this.partialWordCount;
       this.partialWordCount = 0;
       this.onWords(words, replace, 'final', text);
@@ -127,7 +148,19 @@ export class SpeechEngine {
     });
 
     this.recognizer.on('error', (message) => {
-      this.onError(new Error(message?.error || 'Erkennungsfehler'));
+      const text = String(message?.error || 'Erkennungsfehler');
+      // Lehnt das Modell den Wortschatz ab, lieber frei erkennen als gar nicht.
+      if (this.usingVocabulary && /grammar|vocab/i.test(text)) {
+        this.onError(new Error('Skriptwortschatz abgelehnt – erkenne frei weiter'));
+        this.usingVocabulary = false;
+        try {
+          this.recognizer.remove();
+          this.recognizer = new this.model.KaldiRecognizer(this.audioContext.sampleRate);
+          this.recognizer.setWords(false);
+        } catch { /* dann bleibt es beim bisherigen Erkenner */ }
+        return;
+      }
+      this.onError(new Error(text));
     });
 
     this.source = this.audioContext.createMediaStreamSource(this.stream);
@@ -147,6 +180,7 @@ export class SpeechEngine {
       inputRate: settings.sampleRate || null,
       contextRate,
       channels: settings.channelCount || null,
+      vocabulary: this.usingVocabulary,
       narrowband: Boolean(settings.sampleRate && settings.sampleRate < 16000),
     };
   }
