@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 
 // Bei jedem Deploy hochzählen: So ist in der App ablesbar, welcher Stand
 // tatsächlich läuft - sonst rätselt man bei Rückmeldungen über alte Fassungen.
-export const APP_VERSION = '2026-08-19.3';
+export const APP_VERSION = '2026-08-19.4';
 
 const app = {
   settings: store.loadSettings(),
@@ -380,7 +380,12 @@ function ensureEngine() {
   app.engine = new SpeechEngine({
     onWords: handleWords,
     onStatus: handleEngineStatus,
-    onLevel: (peak) => { $('level-fill').style.height = `${Math.min(100, peak * 220)}%`; },
+    onLevel: (peak) => {
+      $('level-fill').style.height = `${Math.min(100, peak * 220)}%`;
+      // Pegel heißt: Es wird gesprochen - auch wenn die Erkennung nichts
+      // damit anfangen kann. Genau dann soll die Ansicht weiterlaufen.
+      if (peak > 0.03) app.lastLoudAt = Date.now();
+    },
     onError: (err) => { console.error(err); if (!app.dictating) setPill('Fehler', 'error'); },
   });
   return app.engine;
@@ -465,8 +470,27 @@ function tick() {
   if (!app.aligner) return;
   if (app.engine && app.engine.running) {
     applyAlignment(app.aligner.update());
+    maybeDrift();
   }
   updateTimerLabel();
+}
+
+// Wenn die Erkennung eine Weile nichts findet, läuft die Ansicht mit dem
+// geschätzten Sprechtempo weiter, damit der Folgetext sichtbar bleibt.
+function maybeDrift() {
+  if (app.settings.driftScroll === false || !app.prompter.follow) return;
+
+  const jetzt = Date.now();
+  const ohneTrefferSeit = jetzt - (app.aligner.lastMatchAt || app.aligner.startedAt || 0);
+  // Nur weiterlaufen, solange tatsächlich gesprochen wird. Bei echter Stille
+  // - Denkpause, Zwischenfrage von weit weg - bleibt das Bild stehen.
+  const wirdGesprochen = jetzt - (app.lastLoudAt || 0) < 2500;
+
+  if (ohneTrefferSeit > 3000 && wirdGesprochen) {
+    app.prompter.startDrift(currentWpm());
+  } else if (ohneTrefferSeit < 1500 || !wirdGesprochen) {
+    app.prompter.stopDrift();
+  }
 }
 
 function updatePill(state) {
@@ -689,6 +713,7 @@ function applySettings() {
   $('set-mirror').checked = Boolean(s.mirror);
   $('set-notes').checked = s.showNotes !== false;
   $('set-vocab').checked = s.restrictVocabulary !== false;
+  $('set-drift').checked = s.driftScroll !== false;
   store.saveSettings(s);
 }
 
@@ -922,6 +947,11 @@ function bindEvents() {
   $('set-theme').addEventListener('change', (e) => { app.settings.theme = e.target.checked ? 'light' : 'dark'; applySettings(); });
   $('set-mirror').addEventListener('change', (e) => { app.settings.mirror = e.target.checked; applySettings(); });
   $('set-notes').addEventListener('change', (e) => { app.settings.showNotes = e.target.checked; applySettings(); });
+  $('set-drift').addEventListener('change', (e) => {
+    app.settings.driftScroll = e.target.checked;
+    store.saveSettings(app.settings);
+    if (!e.target.checked) app.prompter.stopDrift();
+  });
   $('set-vocab').addEventListener('change', async (e) => {
     app.settings.restrictVocabulary = e.target.checked;
     store.saveSettings(app.settings);

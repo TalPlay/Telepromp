@@ -82,6 +82,7 @@ export const DEFAULT_SETTINGS = {
   wpm: 130,
   autoScroll: true,
   restrictVocabulary: true,   // Erkennung auf die Wörter des Skripts beschränken
+  driftScroll: true,          // ohne Erkennung im Sprechtempo weiterscrollen
   lastScriptId: null,
   micDeviceId: null,
 };

@@ -15,6 +15,8 @@ export class Prompter {
     this.targetScroll = 0;
     this.animating = false;
     this.expectedScroll = 0;   // was wir selbst gesetzt haben
+    this.drifting = false;     // Ansicht läuft ohne Erkennung weiter
+    this.driftLimit = 0;       // so weit darf sie der Position vorauslaufen
     this._bindScroll();
   }
 
@@ -23,6 +25,7 @@ export class Prompter {
     // laufende Animation sofort - sonst zieht sie gegen den Finger.
     const stop = () => {
       this.animating = false;
+      this.drifting = false;
       if (this.follow) {
         this.follow = false;
         this.onUserScroll();
@@ -171,6 +174,7 @@ export class Prompter {
 
   scrollToPosition(index, instant = false) {
     if (!this.follow) return;
+    this.drifting = false;
     const el = this.wordElementAt(index);
     if (!el) return;
     const view = this.scroller.clientHeight;
@@ -207,6 +211,45 @@ export class Prompter {
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+  }
+
+  // Läuft die Erkennung ins Leere, kriecht die Ansicht mit dem geschätzten
+  // Sprechtempo weiter - sonst sähe man nicht, wie der Text weitergeht. Die
+  // Leseposition bleibt dabei stehen; sie wird nur von der Erkennung gesetzt.
+  startDrift(wordsPerMinute) {
+    if (this.drifting || !this.follow || !this.script) return;
+    const tokenCount = this.script.tokens.length;
+    if (!tokenCount) return;
+
+    const pixelsPerToken = this.doc.scrollHeight / tokenCount;
+    const pixelsPerSecond = Math.max(4, (wordsPerMinute / 60) * pixelsPerToken);
+    // Höchstens zwei Bildschirmhöhen vorauslaufen, sonst rauscht bei einer
+    // längeren Zwischenfrage das halbe Skript durch.
+    this.driftLimit = this.scroller.scrollTop + this.scroller.clientHeight * 2;
+    this.drifting = true;
+
+    let last = performance.now();
+    const step = (now) => {
+      if (!this.drifting || !this.follow) { this.drifting = false; return; }
+      const dt = (now - last) / 1000;
+      last = now;
+      const next = this.scroller.scrollTop + pixelsPerSecond * dt;
+      const maxScroll = this.scroller.scrollHeight - this.scroller.clientHeight;
+      if (next >= this.driftLimit || next >= maxScroll) {
+        this.scroller.scrollTop = Math.min(this.driftLimit, maxScroll);
+        this.expectedScroll = this.scroller.scrollTop;
+        this.drifting = false;
+        return;
+      }
+      this.scroller.scrollTop = next;
+      this.expectedScroll = next;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  stopDrift() {
+    this.drifting = false;
   }
 
   // Welches Wort steht gerade auf Höhe der Lesezeile? Das ist die Stelle, die
