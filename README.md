@@ -192,6 +192,32 @@ Zur Diagnose steht in der Browserkonsole `telepromp` bereit; mit
 `telepromp.debug.feed(['guten','morgen'], 0)` lässt sich erkannte Sprache
 simulieren, ohne ins Mikrofon zu sprechen.
 
+## Wenn die Erkennung schlecht ist
+
+Für das Mitlaufen muss die Erkennung nicht gut sein – sie muss nur ungefähr
+stimmen. Der Abgleich ist darauf ausgelegt, auch dann noch zu folgen, wenn nur
+etwa ein Drittel der Wörter richtig ankommt. Gemessen an einem 90-Wörter-Abschnitt:
+
+| korrekt erkannte Wörter | erreichte Position (Ziel: 90) |
+| --- | --- |
+| 20 % | 31 |
+| 30 % | 67 |
+| 40 % | 88 |
+| 60 % | 90 |
+
+Zwei Dinge kosten dagegen wirklich Qualität, und die siehst du in der Leiste
+oben und unter **☰**:
+
+* **Falsches Sprachmodell.** Deutsche Rede mit englischem Modell ergibt
+  Kauderwelsch. Die Diagnosezeile nennt das geladene Modell und warnt, wenn es
+  nicht zur Skriptsprache passt.
+* **Bluetooth-Kopfhörer als Mikrofon.** Sobald ein Headset auch als Eingang
+  dient, schaltet der Bluetooth-Stack auf Telefonqualität (8 kHz) – damit
+  erkennt kein Modell mehr zuverlässig. Das eingebaute Mikrofon des Tablets ist
+  dann die bessere Wahl. Die App weist darauf hin, wenn sie Schmalband sieht.
+
+Die Aufnahme läuft mit 16 kHz, der Rate, auf die die Modelle trainiert sind.
+
 ## Grenzen
 
 * Die Erkennung nutzt die kompakten Vosk-Modelle. Sie sind auf Diktiersprache

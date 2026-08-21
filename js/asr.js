@@ -5,6 +5,9 @@
 import { fetchModel } from './models.js';
 import { tokenizeWords } from './normalize.js';
 
+// Abtastrate, auf die die Vosk-Modelle trainiert sind.
+const TARGET_SAMPLE_RATE = 16000;
+
 export class SpeechEngine {
   constructor({ onWords, onStatus, onLevel, onError } = {}) {
     this.onWords = onWords || (() => {});
@@ -25,6 +28,8 @@ export class SpeechEngine {
     // damit auch ohne Sprechpause Text im Editor ankommt.
     this.autoFlushWords = 0;
     this._flushDone = null;
+    // Nur für Messungen überschreibbar; im Betrieb bleibt es bei 16 kHz.
+    this.targetSampleRate = TARGET_SAMPLE_RATE;
   }
 
   get ready() {
@@ -80,10 +85,22 @@ export class SpeechEngine {
       },
     };
     this.stream = await navigator.mediaDevices.getUserMedia(constraints);
-    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Die Vosk-Modelle sind auf 16 kHz trainiert. Läuft der Graph mit der
+    // Geräterate (meist 48 kHz), erkennt das kompakte Modell deutlich
+    // schlechter. Der Browser rechnet sauber herunter, wenn man die Rate
+    // vorgibt; ignoriert er den Wunsch (ältere Safari-Versionen), wird eben
+    // mit der tatsächlichen Rate weitergearbeitet.
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    try {
+      this.audioContext = new Ctx({ sampleRate: this.targetSampleRate });
+    } catch {
+      this.audioContext = new Ctx();
+    }
     if (this.audioContext.state === 'suspended') await this.audioContext.resume();
 
     const sampleRate = this.audioContext.sampleRate;
+    this.diagnostics = this._collectDiagnostics(sampleRate);
     this.recognizer = new this.model.KaldiRecognizer(sampleRate);
     this.recognizer.setWords(false);
 
@@ -117,6 +134,21 @@ export class SpeechEngine {
     await this._attachProcessor();
     this.running = true;
     this.onStatus('listening');
+  }
+
+  // Was tatsächlich am Mikrofon anliegt - entscheidend für die Fehlersuche:
+  // Bluetooth-Kopfhörer schalten im Mikrofonbetrieb oft auf Telefonqualität
+  // (8 kHz), damit erkennt kein Modell mehr zuverlässig.
+  _collectDiagnostics(contextRate) {
+    const track = this.stream && this.stream.getAudioTracks ? this.stream.getAudioTracks()[0] : null;
+    const settings = track && track.getSettings ? track.getSettings() : {};
+    return {
+      device: (track && track.label) || 'unbekannt',
+      inputRate: settings.sampleRate || null,
+      contextRate,
+      channels: settings.channelCount || null,
+      narrowband: Boolean(settings.sampleRate && settings.sampleRate < 16000),
+    };
   }
 
   async _attachProcessor() {
@@ -204,6 +236,7 @@ export class SpeechEngine {
     this.recognizer = null;
     this.audioContext = null;
     this.partialWordCount = 0;
+    this.diagnostics = null;
     this.onStatus('stopped');
   }
 

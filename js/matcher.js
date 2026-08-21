@@ -11,6 +11,7 @@
 //  - rueckwaerts   -> nur nach mehrfacher Bestaetigung
 
 import { stem } from './normalize.js';
+import { phoneticCode } from './phonetics.js';
 
 export const DEFAULTS = {
   probeSize: 7,           // Woerter im Vergleichsfenster
@@ -18,35 +19,43 @@ export const DEFAULTS = {
   windowFwd: 160,         // Suchbereich vor der Position
   freeBack: 250,          // erweiterter Bereich, wenn gerade frei gesprochen wird
   freeFwd: 320,
-  trackThreshold: 0.5,    // Mindestguete fuer eine Positionsaktualisierung
-  jumpThreshold: 0.68,    // Mindestguete fuer weite Spruenge
+  trackThreshold: 0.4,    // Mindestguete fuer eine Positionsaktualisierung
+  jumpThreshold: 0.6,     // Mindestguete fuer weite Spruenge
   maxForwardJump: 60,     // groessere Spruenge brauchen jumpThreshold
   backConfirm: 3,         // so viele Runden muss ein Ruecksprung bestaetigt sein
-  backThreshold: 0.62,
+  backThreshold: 0.55,
   freewheelAfterMs: 2500, // ohne Treffer gilt: freies Sprechen
   globalSearchAfterMs: 5000,  // so lange ohne Treffer: im ganzen Skript suchen
   globalSearchEveryMs: 2500,  // Mindestabstand zwischen zwei globalen Suchen
-  globalThreshold: 0.6,       // Mindestguete fuer einen Treffer aus der Ferne
+  globalThreshold: 0.52,      // Mindestguete fuer einen Treffer aus der Ferne
   silenceAfterMs: 5000,       // so lange kein einziges Wort: es kommt kein Ton an
   distancePenalty: 0.0002,    // bei Gleichstand gewinnt die naeherliegende Stelle
+  usePhonetics: true,     // lautaehnliche Woerter als Treffer werten
   stopwordWeight: 0.45,
   gapPenalty: 0.45,
   mismatchPenalty: 0.35,
 };
 
-// Aehnlichkeit zweier Woerter: exakt, stammgleich oder editierdistanznah.
-export function wordSim(a, b) {
+// Aehnlichkeit zweier Woerter: exakt, stammgleich, editierdistanznah oder
+// zumindest gleich klingend. Der letzte Fall ist der wichtigste, denn die
+// Erkennung verhoert sich fast immer lautaehnlich.
+export function wordSim(a, b, lang = 'de', usePhonetics = true) {
   if (a === b) return 1;
   if (!a || !b) return 0;
   const sa = stem(a), sb = stem(b);
   if (sa === sb && sa.length >= 3) return 0.92;
   const la = a.length, lb = b.length;
-  if (Math.abs(la - lb) > Math.max(3, Math.min(la, lb))) return 0;
-  const d = levenshtein(a, b);
-  const ratio = 1 - d / Math.max(la, lb);
-  if (ratio >= 0.75) return ratio * 0.85;
+  if (Math.abs(la - lb) <= Math.max(3, Math.min(la, lb))) {
+    const d = levenshtein(a, b);
+    const ratio = 1 - d / Math.max(la, lb);
+    if (ratio >= 0.75) return ratio * 0.85;
+  }
   // Zusammengesetzte Woerter: "kundenzufriedenheit" vs "zufriedenheit"
   if (la >= 6 && lb >= 6 && (a.includes(b) || b.includes(a))) return 0.7;
+  // Gleicher Klang, andere Schreibweise: "quartal" / "kartell".
+  if (!usePhonetics) return 0;
+  const pa = phoneticCode(a, lang);
+  if (pa && pa.length >= 3 && pa === phoneticCode(b, lang)) return 0.72;
   return 0;
 }
 
@@ -73,7 +82,7 @@ export function levenshtein(a, b) {
 // Liefert { score (0..1), end (Tokenindex hinter dem Treffer) }.
 // `bias` ({ ref, penalty }) laesst bei aehnlich guten Treffern den waehlen,
 // der naeher an der aktuellen Position liegt.
-export function alignProbe(probe, weights, tokens, from, to, cfg, bias = null) {
+export function alignProbe(probe, weights, tokens, from, to, cfg, bias = null, lang = 'de') {
   const m = probe.length;
   const n = Math.max(0, to - from);
   if (!m || !n) return { score: 0, end: -1 };
@@ -93,7 +102,7 @@ export function alignProbe(probe, weights, tokens, from, to, cfg, bias = null) {
     const w = weights[i - 1];
     cur[0] = 0;
     for (let j = 1; j <= n; j++) {
-      const sim = wordSim(pw, tokens[from + j - 1].w);
+      const sim = wordSim(pw, tokens[from + j - 1].w, lang, cfg.usePhonetics !== false);
       const diag = prev[j - 1] + (sim > 0 ? sim * w : -cfg.mismatchPenalty * w);
       const up = prev[j] - cfg.gapPenalty * w;        // Wort gehoert, aber nicht im Skript
       const left = cur[j - 1] - cfg.gapPenalty * 0.6; // Skriptwort ausgelassen
@@ -123,6 +132,7 @@ export class Aligner {
   setScript(script) {
     this.script = script;
     this.tokens = script.tokens;
+    this.lang = script.lang || 'de';
     this.position = 0;
     this.confidence = 0;
     this.state = 'idle';        // idle | tracking | freewheel
@@ -216,7 +226,7 @@ export class Aligner {
     const from = Math.max(0, this.position - (free ? cfg.freeBack : cfg.windowBack));
     const to = Math.min(this.tokens.length, this.position + (free ? cfg.freeFwd : cfg.windowFwd));
 
-    const { score, end } = alignProbe(probe, weights, this.tokens, from, to, cfg);
+    const { score, end } = alignProbe(probe, weights, this.tokens, from, to, cfg, null, this.lang);
     this.confidence = score;
 
     if (score >= cfg.trackThreshold && end >= 0) {
@@ -283,7 +293,7 @@ export class Aligner {
     const chunk = 400;
     for (let from = 0; from < this.tokens.length; from += chunk) {
       const to = Math.min(this.tokens.length, from + chunk + 40);
-      const hit = alignProbe(probe, weights, this.tokens, from, to, cfg, bias);
+      const hit = alignProbe(probe, weights, this.tokens, from, to, cfg, bias, this.lang);
       if (hit.end >= 0) {
         const adjusted = hit.score - cfg.distancePenalty * Math.abs(hit.end - this.position);
         if (adjusted > best.adjusted) best = { score: hit.score, end: hit.end, adjusted };

@@ -9,8 +9,10 @@
 import { wordSim } from './matcher.js';
 
 export const MARK_DEFAULTS = {
-  coverage: 0.6,          // Anteil der Kernwoerter, der reicht
-  simThreshold: 0.82,     // ab wann ein gehoertes Wort als Treffer zaehlt
+  // Bei mäßiger Erkennung käme sonst ständig falscher Alarm: Lieber eine
+  // Erinnerung zu wenig als eine, die während des Vortrags grundlos blinkt.
+  coverage: 0.45,         // Anteil der Kernwoerter, der reicht
+  simThreshold: 0.7,      // ab wann ein gehoertes Wort als Treffer zaehlt
   heardWindow: 140,       // wie weit zurueck gehoerte Woerter zaehlen
   graceTokens: 6,         // Puffer hinter dem Absatzende
 };
@@ -23,6 +25,7 @@ export class MarkTracker {
 
   setScript(script) {
     this.script = script;
+    this.lang = script.lang || 'de';
     this.marks = (script.marks || []).map((m) => ({
       id: m.id,
       text: m.text,
@@ -52,7 +55,7 @@ export class MarkTracker {
       if (heardSet.has(kw)) { hit++; continue; }
       let found = false;
       for (const hw of heardList) {
-        if (wordSim(kw, hw) >= this.cfg.simThreshold) { found = true; break; }
+        if (wordSim(kw, hw, this.lang) >= this.cfg.simThreshold) { found = true; break; }
       }
       if (found) hit++;
     }

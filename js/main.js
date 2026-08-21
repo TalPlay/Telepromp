@@ -13,6 +13,10 @@ import { DEMO_SCRIPT } from './demo.js';
 
 const $ = (id) => document.getElementById(id);
 
+// Bei jedem Deploy hochzählen: So ist in der App ablesbar, welcher Stand
+// tatsächlich läuft - sonst rätselt man bei Rückmeldungen über alte Fassungen.
+export const APP_VERSION = '2026-08-19.2';
+
 const app = {
   settings: store.loadSettings(),
   scripts: [],
@@ -283,6 +287,33 @@ async function startPresentation() {
   if (!app.ticking) app.ticking = setInterval(tick, 220);
 }
 
+// Zeigt, was tatsächlich läuft: geladenes Modell, Mikrofon und Abtastrate.
+function showEngineInfo() {
+  const lang = app.parsed?.lang || 'de';
+  const engine = app.engine;
+  const d = (engine && engine.diagnostics) || null;
+  const parts = [`Version ${APP_VERSION}`];
+  parts.push(`Skriptsprache: ${LANG_LABEL[lang]}`);
+  if (engine && engine.modelLang) {
+    parts.push(`geladenes Modell: ${LANG_LABEL[engine.modelLang]}`
+      + (engine.modelLang !== lang ? ' ⚠ passt nicht zum Skript' : ''));
+  }
+  if (d) {
+    parts.push(`Mikrofon: ${d.device}`);
+    parts.push(`Aufnahme: ${d.inputRate ? Math.round(d.inputRate / 1000) + ' kHz' : 'unbekannt'}`
+      + ` → Erkennung: ${Math.round(d.contextRate / 1000)} kHz`);
+  }
+  $('engine-info').textContent = parts.join(' · ');
+
+  if (d && d.narrowband && !app.narrowbandWarned) {
+    app.narrowbandWarned = true;
+    toast('Mikrofon liefert Telefonqualität – Bluetooth-Kopfhörer als Mikro vermeiden');
+  }
+  if (engine && engine.modelLang && engine.modelLang !== lang) {
+    toast(`Achtung: Modell ${LANG_LABEL[engine.modelLang]}, Skript ${LANG_LABEL[lang]}`);
+  }
+}
+
 function updateLangButton() {
   const lang = app.parsed?.lang || 'de';
   $('btn-lang').textContent = lang.toUpperCase();
@@ -312,7 +343,7 @@ async function switchLanguage() {
   updateLangButton();
   $('script-lang').value = next;
   await saveCurrent({ silent: true });
-  $('engine-info').textContent = `Erkennung: Vosk (${MODELS[next].label}), läuft lokal auf diesem Gerät.`;
+  showEngineInfo();
 
   if (wasListening) {
     await toggleListening();
@@ -357,6 +388,7 @@ async function toggleListening() {
     }
     await app.engine.start(app.settings.micDeviceId || null);
     await keepScreenAwake();
+    showEngineInfo();
     app.aligner.begin();
     app.silentWarned = false;
     hideOverlay();
@@ -950,6 +982,11 @@ async function init() {
       console.warn('SW', err);
     }
   }
+
+  const version = document.createElement('p');
+  version.className = 'hint';
+  version.textContent = `Telepromp ${APP_VERSION}`;
+  document.querySelector('.model-box').appendChild(version);
 
   if (!window.isSecureContext) {
     toast('Ohne HTTPS oder localhost gibt der Browser das Mikrofon nicht frei');
