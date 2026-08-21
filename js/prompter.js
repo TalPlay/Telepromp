@@ -15,8 +15,9 @@ export class Prompter {
     this.targetScroll = 0;
     this.animating = false;
     this.expectedScroll = 0;   // was wir selbst gesetzt haben
-    this.drifting = false;     // Ansicht läuft ohne Erkennung weiter
-    this.driftLimit = 0;       // so weit darf sie der Position vorauslaufen
+    this.drifting = false;      // Ansicht läuft ohne Erkennung weiter
+    this.driftLimit = 0;        // so weit darf sie der Position vorauslaufen
+    this.driftExhausted = false; // Limit erreicht: erst nach einem Treffer wieder
     this._bindScroll();
   }
 
@@ -175,6 +176,7 @@ export class Prompter {
   scrollToPosition(index, instant = false) {
     if (!this.follow) return;
     this.drifting = false;
+    this.driftExhausted = false;
     const el = this.wordElementAt(index);
     if (!el) return;
     const view = this.scroller.clientHeight;
@@ -217,15 +219,15 @@ export class Prompter {
   // Sprechtempo weiter - sonst sähe man nicht, wie der Text weitergeht. Die
   // Leseposition bleibt dabei stehen; sie wird nur von der Erkennung gesetzt.
   startDrift(wordsPerMinute) {
-    if (this.drifting || !this.follow || !this.script) return;
+    if (this.drifting || this.driftExhausted || !this.follow || !this.script) return;
     const tokenCount = this.script.tokens.length;
     if (!tokenCount) return;
 
     const pixelsPerToken = this.doc.scrollHeight / tokenCount;
     const pixelsPerSecond = Math.max(4, (wordsPerMinute / 60) * pixelsPerToken);
-    // Höchstens zwei Bildschirmhöhen vorauslaufen, sonst rauscht bei einer
-    // längeren Zwischenfrage das halbe Skript durch.
-    this.driftLimit = this.scroller.scrollTop + this.scroller.clientHeight * 2;
+    // Nur eine halbe Bildschirmhöhe vorauslaufen: Wer nebenher viel frei
+    // erklärt, würde sonst weit von der Stelle wegkommen, an der er steht.
+    this.driftLimit = this.scroller.scrollTop + this.scroller.clientHeight * 0.5;
     this.drifting = true;
 
     let last = performance.now();
@@ -239,6 +241,9 @@ export class Prompter {
         this.scroller.scrollTop = Math.min(this.driftLimit, maxScroll);
         this.expectedScroll = this.scroller.scrollTop;
         this.drifting = false;
+        // Nicht sofort neu anlaufen lassen - sonst kröche die Ansicht in
+        // Etappen unbegrenzt weiter. Erst ein echter Treffer gibt sie frei.
+        this.driftExhausted = true;
         return;
       }
       this.scroller.scrollTop = next;
@@ -250,6 +255,12 @@ export class Prompter {
 
   stopDrift() {
     this.drifting = false;
+  }
+
+  // Nach eigenem Scrollen oder einem Sprung ist der Vorlauf wieder frei.
+  resetDrift() {
+    this.drifting = false;
+    this.driftExhausted = false;
   }
 
   // Welches Wort steht gerade auf Höhe der Lesezeile? Das ist die Stelle, die

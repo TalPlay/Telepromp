@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 
 // Bei jedem Deploy hochzählen: So ist in der App ablesbar, welcher Stand
 // tatsächlich läuft - sonst rätselt man bei Rückmeldungen über alte Fassungen.
-export const APP_VERSION = '2026-08-19.4';
+export const APP_VERSION = '2026-08-19.5';
 
 const app = {
   settings: store.loadSettings(),
@@ -807,6 +807,7 @@ function resumeFollowing() {
     return;
   }
   const index = app.prompter.positionAtReadLine();
+  app.prompter.resetDrift();
   app.aligner.setPosition(index);
   app.prompter.setFollow(true);
   app.prompter.updatePosition(index, { instant: true });
